@@ -4,30 +4,11 @@ Authentication
 
 Before you start, please read about Firebase Authentication in the official documentation:
 
-* `Introduction to the Admin Database API <https://firebase.google.com/docs/database/admin/start>`_
+* `Introduction to the Admin Auth API <https://firebase.google.com/docs/auth/admin>`_
 * `Create custom tokens <https://firebase.google.com/docs/auth/admin/create-custom-tokens>`_
 * `Verify ID Tokens <https://firebase.google.com/docs/auth/admin/verify-id-tokens>`_
 * `Manage Session Cookies <https://firebase.google.com/docs/auth/admin/manage-cookies>`_
 * `Revoke refresh tokens <https://firebase.google.com/docs/reference/admin/node/firebase-admin.auth.baseauth.md#baseauthrevokerefreshtokens>`_
-
-Before you can access the Firebase Realtime Database from a server using the Firebase Admin SDK,
-you must authenticate your server with Firebase. When you authenticate a server, rather than
-sign in with a user account's credentials as you would in a client app, you authenticate
-with a `service account <https://developers.google.com/identity/protocols/oauth2/service-account>`_
-which identifies your server to Firebase.
-
-You can get two different levels of access when you authenticate using the Firebase Admin SDK:
-
-**Administrative privileges**: Complete read and write access to a project's Realtime Database.
-Use with caution to complete administrative tasks such as data migration or restructuring
-that require unrestricted access to your project's resources.
-
-**Limited privileges**: Access to a project's Realtime Database, limited to only the resources
-your server needs. Use this level to complete administrative tasks that have well-defined
-access requirements. For example, when running a summarization job that reads data
-across the entire database, you can protect against accidental writes by setting
-a read-only security rule and then initializing the Admin SDK with privileges
-limited by that rule.
 
 *******************************
 Initializing the Auth component
@@ -118,7 +99,7 @@ Use ``Auth::verifyIdToken()`` to verify an ID token:
 Parameter                    Type              Description
 ============================ ================= ===========
 ``idToken``                  string|Token      **(required)** The ID token to verify
-``checkIfRevoked``           boolean           (optional, default: ``false`` ) check if the ID token is revoked
+``checkIfRevoked``           boolean           (optional, default: ``false``) check if the ID token is revoked
 ``leewayInSeconds``          positive-int|null (optional, default: ``null``) number of seconds to allow a token to be expired, in case that there is a clock skew between the signing and the verifying server.
 ============================ ================= ===========
 
@@ -137,7 +118,7 @@ Custom Authentication Flows
     PHP endpoint and :ref:`verify the ID token <verify-a-firebase-id-token>` with each request
     to your backend.
 
-Each of the methods documented below will return an instance of ``Kreait\Firebase\Auth\SignInResult\SignInResult``
+Each of the methods documented below returns an instance of ``Kreait\Firebase\Auth\SignInResult``
 with the following accessors:
 
 .. code-block:: php
@@ -226,9 +207,22 @@ Once you have received those credentials, you can use them to sign a user in wit
 
 .. code-block:: php
 
-    $signInResult = $auth->signInWithIdpAccessToken($provider, string $accessToken, $redirectUrl = null, ?string $oauthTokenSecret = null, ?string $linkingIdToken = null, ?string $rawNonce = null);
+    $signInResult = $auth->signInWithIdpAccessToken(
+        $provider,
+        $accessToken,
+        redirectUrl: null,
+        oauthTokenSecret: null,
+        linkingIdToken: null,
+        rawNonce: null,
+    );
 
-    $signInResult = $auth->signInWithIdpIdToken($provider, $idToken, $redirectUrl = null, ?string $linkingIdToken = null, ?string $rawNonce = null);
+    $signInResult = $auth->signInWithIdpIdToken(
+        $provider,
+        $idToken,
+        redirectUrl: null,
+        linkingIdToken: null,
+        rawNonce: null,
+    );
 
 
 Sign In without a token
@@ -236,24 +230,24 @@ Sign In without a token
 
 .. code-block:: php
 
-    $signInResult = $auth->signInAsUser($userOrUid, array $claims = null);
+    $signInResult = $auth->signInAsUser($userOrUid, $claims);
 
 
 Linking and Unlinking Identity Providers
 ----------------------------------------
 
-For linking IdP you can add use any of above methods for signing in with IdP credentials, by providing the ID token of
-a user to link to as an additional parameter:
+To link an IdP, use either IdP sign-in method above and pass the ID token of
+the user to link to as ``linkingIdToken``:
 
 .. code-block:: php
 
-    $signInResult = $auth->signInWithIdpAccessToken($provider, $accessToken, $redirectUrl = null, $oauthTokenSecret = null, $linkingIdToken);
+    $signInResult = $auth->signInWithIdpAccessToken($provider, $accessToken, linkingIdToken: $linkingIdToken);
 
 You can unlink a provider from a given user with the ``unlinkProvider()`` method:
 
 .. code-block:: php
 
-    $auth->unlinkProvider($uid, $provider)
+    $auth->unlinkProvider($uid, $provider);
 
 
 ************************
@@ -363,7 +357,7 @@ Use ``Auth::verifySessionCookie()`` to verify a Session Cookie:
 Parameter                    Type              Description
 ============================ ================= ===========
 ``sessionCookie``            string            **(required)** The Session Cookie to verify
-``checkIfRevoked``           boolean           (optional, default: ``false`` ) check if the ID token is revoked
+``checkIfRevoked``           boolean           (optional, default: ``false``) check if the Session Cookie is revoked
 ``leewayInSeconds``          positive-int|null (optional, default: ``null``) number of seconds to allow a Session Cookie to be expired, in case that there is a clock skew between the signing and the verifying server.
 ============================ ================= ===========
 

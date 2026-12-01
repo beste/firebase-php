@@ -51,7 +51,7 @@ List users
 **********
 
 To enhance performance and prevent memory issues when retrieving a huge amount of users,
-this methods returns a `Generator <https://www.php.net/manual/en/language.generators.overview.php>`_.
+this method returns a `Generator <https://www.php.net/manual/en/language.generators.overview.php>`_.
 
 .. code-block:: php
 
@@ -71,7 +71,7 @@ this methods returns a `Generator <https://www.php.net/manual/en/language.genera
 Query users
 ***********
 
-Listing all users with ``listUser()`` is fast an memory-efficient if you want to process a large
+Listing all users with ``listUsers()`` is fast and memory-efficient if you want to process a large
 number of users. However, if you prefer paginating over subsets of users with more parameters,
 you can use the ``queryUsers()`` method.
 
@@ -95,7 +95,7 @@ The following two snippets show all possible query modifiers with both ways:
     $userQuery = [
         'sortBy' => UserQuery::FIELD_USER_EMAIL,
         'order' => UserQuery::ORDER_DESC,
-        // 'order' => UserQuery::ORDER_DESC # this is the default
+        // 'order' => UserQuery::ORDER_ASC, # this is the default
         'offset' => 1,
         'limit' => 499, # The maximum supported limit is 500
     ];
@@ -122,9 +122,9 @@ You can also filter by email, phone number or uid:
     $userQuery = UserQuery::all()->withFilter(UserQuery::FILTER_PHONE_NUMBER, '<phone number>');
     $userQuery = UserQuery::all()->withFilter(UserQuery::FILTER_UID, '<uid>');
 
-    $userQuery = ['filter' => [UserQuery::FILTER_EMAIL => '<email>'];
-    $userQuery = ['filter' => [UserQuery::FILTER_PHONE_NUMBER => '<email>'];
-    $userQuery = ['filter' => [UserQuery::FILTER_UID => '<email>'];
+    $userQuery = ['filter' => [UserQuery::FILTER_EMAIL => '<email>']];
+    $userQuery = ['filter' => [UserQuery::FILTER_PHONE_NUMBER => '<phone number>']];
+    $userQuery = ['filter' => [UserQuery::FILTER_UID => '<uid>']];
 
 A user query will always return an array of ``UserRecord`` s. If none could be found, the array
 will be empty.
@@ -209,7 +209,7 @@ This method accepts an object containing the profile information to include in t
 
     // This is equivalent to:
 
-    $request = \Kreait\Auth\Request\CreateUser::new()
+    $request = \Kreait\Firebase\Request\CreateUser::new()
         ->withUnverifiedEmail('user@example.com')
         ->withPhoneNumber('+15555550100')
         ->withClearTextPassword('secretPassword')
@@ -229,7 +229,7 @@ in the properties passed to the user creation method:
         // other properties
     ];
 
-    $request = \Kreait\Auth\Request\CreateUser::new()
+    $request = \Kreait\Firebase\Request\CreateUser::new()
         ->withUid('some-uid')
         // with other properties
     ;
@@ -272,7 +272,7 @@ Updating a user works exactly as creating a new user, except that the ``uid`` pr
 
     $updatedUser = $auth->updateUser($uid, $properties);
 
-    $request = \Kreait\Auth\Request\UpdateUser::new()
+    $request = \Kreait\Firebase\Request\UpdateUser::new()
         ->withDisplayName('New display name');
 
     $updatedUser = $auth->updateUser($uid, $request);
@@ -377,10 +377,10 @@ The Firebase Admin SDK allows deleting users by their ``uid``:
 
     try {
         $auth->deleteUser($uid);
-    catch (\Kreait\Firebase\Exception\Auth\UserNotFound $e) {
+    } catch (\Kreait\Firebase\Exception\Auth\UserNotFound $e) {
         echo $e->getMessage();
     } catch (\Kreait\Firebase\Exception\AuthException $e) {
-        echo 'Deleting
+        echo 'Failed to delete user: '.$e->getMessage();
     }
 
 This method returns nothing when the deletion completes successfully. If the provided ``uid`` does not correspond
@@ -394,7 +394,7 @@ The Firebase Admin SDK can also delete multiple (up to 1000) users at once:
 
 .. code-block:: php
 
-    $uid = ['uid-1', 'uid-2', 'uid-3'];
+    $uids = ['uid-1', 'uid-2', 'uid-3'];
     $forceDeleteEnabledUsers = true; // default: false
 
     $result = $auth->deleteUsers($uids, $forceDeleteEnabledUsers);
@@ -420,7 +420,7 @@ Set multi factor authentication
 *********************************
 
 The Firebase Admin SDK allows setting multi-factor authentication for a user, consisting of phone factors. Setting the
-multi-factor authentication overwrites all existing factors. Setting the `mfaEnrollmentId` and `enrolledAt` properties is
+multi-factor authentication overwrites all existing factors. Setting the ``mfaEnrollmentId`` and ``enrolledAt`` properties is
 optional. For example:
 
 .. code-block:: php
@@ -432,7 +432,7 @@ optional. For example:
         'phoneInfo' => '+31123456789',
         'displayName' => 'foo',
         'enrolledAt' => '2025-02-28T15:30:00Z',
-    ]]);
+    ]]]);
 
 **************************************
 Duplicate/Unregistered email addresses
@@ -503,7 +503,7 @@ Parameter                 Type        Description
 ``continueUrl``           string|null Sets the continue URL
 ``url``                   string|null Alias for ``continueUrl``
 ``handleCodeInApp``       bool|null    | Whether the email action link will be opened in a mobile app or a web link first.
-                                       | The default is false. When set to true, the action code link will be be sent
+                                       | The default is false. When set to true, the action code link will be sent
                                        | as a Universal Link or Android App Link and will be opened by the app if
                                        | installed. In the false case, the code will be sent to the web widget first
                                        | and then on continue will redirect to the app if installed.
