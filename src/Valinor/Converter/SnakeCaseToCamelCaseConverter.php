@@ -9,7 +9,7 @@ use Traversable;
 /**
  * @internal
  *
- * @see https://valinor.cuyz.io/latest/how-to/convert-input/#converting-keys-format-from-snake_case-to-camelcase
+ * @see https://valinor-php.dev/latest/how-to/convert-input/#converting-keys-format-from-snake_case-to-camelcase
  */
 final class SnakeCaseToCamelCaseConverter
 {
