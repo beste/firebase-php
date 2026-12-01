@@ -16,11 +16,11 @@ Before you start, please read about Firebase Remote Config in the official docum
 Before you begin
 ****************
 
-For Firebase projects created before the March 7, 2018 release of the Remote Config REST API, you must enable the API in the Google APIs console.
+Make sure the Firebase Remote Config API is enabled for your project:
 
-1. Open the `Firebase Remote Config API page <https://console.developers.google.com/apis/api/firebaseremoteconfig.googleapis.com/overview?project=_>`_ in the Google APIs console.
-2. When prompted, select your Firebase project. (Every Firebase project has a corresponding project in the Google APIs console.)
-3. Click Enable on the Firebase Remote Config API page.
+1. Open the `Firebase Remote Config API page <https://console.developers.google.com/apis/api/firebaseremoteconfig.googleapis.com/overview?project=_>`_ in the Google Cloud console.
+2. When prompted, select your Firebase project. (Every Firebase project has a corresponding project in Google Cloud.)
+3. Click Enable if the API is not already enabled.
 
 *****************************************
 Initializing the Remote Config component
@@ -56,9 +56,10 @@ Add a condition
 
 .. code-block:: php
 
-    use Kreait\Firebase\RemoteConfig;
+    use Kreait\Firebase\RemoteConfig\Condition;
+    use Kreait\Firebase\RemoteConfig\TagColor;
 
-    $germanLanguageCondition = RemoteConfig\Condition::named('lang_german')
+    $germanLanguageCondition = Condition::named('lang_german')
         ->withExpression("device.language in ['de', 'de_AT', 'de_CH']")
         ->withTagColor(TagColor::ORANGE); // The TagColor is optional
 
@@ -85,10 +86,9 @@ Add a parameter
     use Kreait\Firebase\RemoteConfig\ParameterValueType;
 
     $welcomeMessageParameter = RemoteConfig\Parameter::named('welcome_message')
-            ->withDefaultValue('Welcome!')
-            ->withDescription('This is a welcome message') // optional
-            ->withValueType(ParameterValueType $valueType): self
-    ;
+        ->withDefaultValue('Welcome!')
+        ->withDescription('This is a welcome message') // optional
+        ->withValueType(ParameterValueType::STRING);
 
 Parameter Value Types
 ---------------------
@@ -152,7 +152,7 @@ Parameter Groups
         ->withParameter(RemoteConfig\Parameter::named('Secondary Color')->withDefaultValue('red'))
     ;
 
-    $template = $template->withParameterGroup($parameterGroup);
+    $template = $template->withParameterGroup($uiColors);
 
 *******************************
 Removing Remote Config Elements
@@ -165,7 +165,7 @@ You can remove elements from a Remote Config template with the following methods
     $template = Template::new()
         ->withCondition(Condition::named('condition'))
         ->withParameter(Parameter::named('parameter'))
-        ->withParameterGroup(ParameterGroup::named('group'))
+        ->withParameterGroup(ParameterGroup::named('group'));
 
     $template = $template
         ->withRemovedCondition('condition')
@@ -199,7 +199,7 @@ Publish the Remote Config
 
 .. code-block:: php
 
-    use Kreait\Firebase\Exception\RemoteConfigException
+    use Kreait\Firebase\Exception\RemoteConfigException;
 
     try {
         $remoteConfig->publish($template);
@@ -211,14 +211,14 @@ Publish the Remote Config
 Remote Config history
 *********************
 
-Since August 23, 2018, Firebase provides a change history for your published Remote configs.
+Firebase provides a change history for published Remote Config templates.
 
 The following properties are available from a ``Kreait\Firebase\RemoteConfig\Version`` object:
 
 .. code-block:: php
 
     $version->versionNumber();
-    $version->user(); // The user/service account the performed the change
+    $version->user(); // The user/service account that performed the change
     $version->description();
     $version->updatedAt();
     $version->updateOrigin();
@@ -230,11 +230,11 @@ List versions
 -------------
 
 To enhance performance and prevent memory issues when retrieving a huge amount of versions,
-this methods returns a `Generator <https://www.php.net/manual/en/language.generators.overview.php>`_.
+this method returns a `Generator <https://www.php.net/manual/en/language.generators.overview.php>`_.
 
 .. code-block:: php
 
-    foreach ($auth->listVersions() as $version) {
+    foreach ($remoteConfig->listVersions() as $version) {
         /** @var \Kreait\Firebase\RemoteConfig\Version $version */
         // ...
     }
@@ -243,7 +243,7 @@ this methods returns a `Generator <https://www.php.net/manual/en/language.genera
 
     array_map(function (\Kreait\Firebase\RemoteConfig\Version $version) {
         // ...
-    }, iterator_to_array($auth->listVersions()));
+    }, iterator_to_array($remoteConfig->listVersions()));
 
 Filtering
 ---------
@@ -261,8 +261,8 @@ You can filter the results of ``RemoteConfig::listVersions()``:
         ->endingAt(new DateTime('2019-08-06 23:59:59'))
         // Versions with version numbers smaller than 3464
         ->upToVersion(VersionNumber::fromValue(3463))
-        // Setting a page size can results in faster first results,
-        // but results in more request
+        // Setting a page size can result in faster first results,
+        // but results in more requests
         ->withPageSize(5)
         // Stop querying after the first 10 results
         ->withLimit(10)
