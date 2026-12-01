@@ -42,7 +42,7 @@ Database Snapshots
 ==================
 
 Database Snapshots are immutable copies of the data at a Firebase Database location at the time of a
-query. The can't be modified and will never change.
+query. They can't be modified and will never change.
 
 .. code-block:: php
 
@@ -88,7 +88,7 @@ Detailed information can be found on
 .. code-block:: php
 
     $database->getReference('currencies')
-        // order the reference's children by their key in ascending order
+        // return child keys with values truncated to true
         ->shallow()
         ->getSnapshot();
 
@@ -179,7 +179,6 @@ limitToFirst
         // order the reference's children by the values in the field 'height'
         ->orderByChild('height')
         // limits the result to the first 10 children (in this case: the 10 shortest persons)
-        // values for 'height')
         ->limitToFirst(10)
         ->getSnapshot();
 
@@ -213,10 +212,8 @@ startAfter
 
 .. note::
 
-    The ``startAfter`` query filter has been added to the Firebase JS SDK on 2021-02-11. This PHP SDK
-    implements this in the same way as the other filters, but ``startAfter`` does not seem to have
-    an effect when used with the Firebase REST API. If you happen to know why or you tried it
-    and it does indeed work, please let me know via the SDK's git repo.
+    ``startAfter`` does not appear to have an effect when used with the Firebase REST API.
+    If you find that it works in your setup, please report it in the SDK repository.
 
 .. code-block:: php
 
@@ -245,10 +242,8 @@ endBefore
 
 .. note::
 
-    The ``endBefore`` query filter has been added to the Firebase JS SDK on 2021-02-11. This PHP SDK
-    implements this in the same way as the other filters, but ``endBefore`` does not seem to have
-    an effect when used with the Firebase REST API. If you happen to know why or you tried it
-    and it does indeed work, please let me know via the SDK's git repo.
+    ``endBefore`` does not appear to have an effect when used with the Firebase REST API.
+    If you find that it works in your setup, please report it in the SDK repository.
 
 .. code-block:: php
 
@@ -360,17 +355,19 @@ Server values can be written at a location using a placeholder value which is an
 ``.sv`` key. The value for that key is the type of server value you wish to set.
 
 Firebase currently supports only one server value: ``timestamp``. You can either set it
-manually in your write operation, or use a constant from the ``Firebase\Database`` class.
+manually in your write operation, or use a constant from the ``Kreait\Firebase\Database`` class.
 
-The following to usages are equivalent:
+The following two usages are equivalent:
 
 .. code-block:: php
 
-    $ref = $database->getReference('posts/my-post')
-              ->set('created_at', ['.sv' => 'timestamp']);
+    use Kreait\Firebase\Database;
 
-    $ref = $database->getReference('posts/my-post')
-              ->set('created_at', Database::SERVER_TIMESTAMP);
+    $ref = $database->getReference('posts/my-post/created_at')
+        ->set(['.sv' => 'timestamp']);
+
+    $ref = $database->getReference('posts/my-post/created_at')
+        ->set(Database::SERVER_TIMESTAMP);
 
 
 Delete data
@@ -393,7 +390,7 @@ You can also delete in bulk using the function ``removeChildren()``:
 
 .. code-block:: php
 
-    $data->getReference()->removeChildren([
+    $database->getReference()->removeChildren([
         'posts/post1',
         'user-posts/f55dee9a-dd67-4e78-bd7d-f1b4be157a53/post1',
         'users/f55dee9a-dd67-4e78-bd7d-f1b4be157a53'
@@ -562,7 +559,7 @@ Learn more about the usage of Firebase Realtime Database Rules in the
         $database->updateRules($ruleSet);
 
         $freshRuleSet = $database->getRuleSet(); // Returns a new RuleSet instance
-        $actualRules = $ruleSet->getRules(); // returns an array
+        $actualRules = $freshRuleSet->getRules(); // returns an array
 
 ************************************
 Authenticate with limited privileges
@@ -604,7 +601,7 @@ identifier you used to represent your service in your Security Rules.
         ->withDatabaseUri('https://my-project-default-rtdb.firebaseio.com');
 
     $database = $factory
-        ->withDatabaseAuthVariableOverride('my-service-worker')
+        ->withDatabaseAuthVariableOverride(['uid' => 'my-service-worker'])
         ->createDatabase();
 
     // $database now only has access as defined in the Security Rules
