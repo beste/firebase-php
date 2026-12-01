@@ -34,3 +34,26 @@ For example, with the `Symfony EventDispatcher <https://symfony.com/doc/current/
     $messaging = $factory
         ->withEventDispatcher($eventDispatcher)
         ->createMessaging();
+
+****************
+Published events
+****************
+
+Authentication (:doc:`authentication`, :doc:`user-management`):
+
+* ``Kreait\Firebase\Auth\Event\UserCreated``
+* ``Kreait\Firebase\Auth\Event\UserUpdated``
+* ``Kreait\Firebase\Auth\Event\UserDeleted``
+* ``Kreait\Firebase\Auth\Event\UsersDeleted``
+* ``Kreait\Firebase\Auth\Event\CustomUserClaimsChanged``
+* ``Kreait\Firebase\Auth\Event\EmailActionLinkSent``
+* ``Kreait\Firebase\Auth\Event\RefreshTokensRevoked``
+
+Cloud Messaging (:doc:`cloud-messaging`):
+
+* ``Kreait\Firebase\Messaging\Event\MessagesSent``
+
+Remote Config (:doc:`remote-config`):
+
+* ``Kreait\Firebase\RemoteConfig\Event\TemplatePublished``
+* ``Kreait\Firebase\RemoteConfig\Event\TemplateRolledBack``

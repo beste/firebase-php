@@ -80,12 +80,12 @@ Realtime Database URI
 .. note::
     You can find the URI for your Realtime Database at
     `https://console.firebase.google.com/project/_/database <https://console.firebase.google.com/project/_/database>`_.
-    For recently created Firebase projects the default database URI usually has the format
-    ``https://<project-id>-default-rtdb.firebaseio.com``. Databases in projects created before September 2020 had the
-    default database URI ``https://<project-id>.firebaseio.com``.
+    The default database URI typically has the format
+    ``https://<project-id>-default-rtdb.firebaseio.com`` (older projects may use
+    ``https://<project-id>.firebaseio.com``).
 
-    For backward compatibility reasons, if you don't specify a database URI, the SDK will use the project ID defined
-    in the Service Account JSON file to automatically generate it.
+    If you don't specify a database URI, the SDK derives it from the project ID defined
+    in the Service Account JSON file.
 
 
 .. code-block:: php
@@ -108,19 +108,19 @@ using a persistent cache, you can avoid unnecessary API requests.
 
 .. code-block:: php
 
-    use Symfony\Component\Cache\Simple\FilesystemCache;
+    use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 
     // One Cache instance for all components
-    $factory = $factory->withDefaultCache(new FilesystemCache());
+    $factory = $factory->withDefaultCache(new FilesystemAdapter());
 
-    // Cache used for authentication tokens, so that they requests don't have to be re-authenticated
-    $factory = $factory->withAuthTokenCache(new FilesystemCache());
+    // Cache used for authentication tokens, so that requests don't have to be re-authenticated
+    $factory = $factory->withAuthTokenCache(new FilesystemAdapter());
 
     // Cache used to store JWKS (JSON Web Key Sets), so that they don't have to be fetched again
-    $factory = $factory->withKeySetCache(new FilesystemCache());
+    $factory = $factory->withKeySetCache(new FilesystemAdapter());
 
     // Cache used to store verified ID tokens and session cookies, so that they don't have to be verified again
-    $factory = $factory->withVerifierCache(new FilesystemCache());
+    $factory = $factory->withVerifierCache(new FilesystemAdapter());
 
 .. note::
     The example uses the `Symfony Cache Component <https://symfony.com/doc/current/cache.html>`_, but you
@@ -134,7 +134,7 @@ End User Credentials
     While theoretically possible, it's not recommended to use end user credentials in the context
     of a Server-to-Server backend application.
 
-When using End User Credentials (for example if you set you application default credentials locally
+When using End User Credentials (for example if you set your application default credentials locally
 with ``gcloud auth application-default login``), you need to provide the ID of the project you
 want to access directly and suppress warnings triggered by the Google Auth Component:
 
@@ -220,7 +220,7 @@ You can also add middlewares to the Guzzle HTTP Client:
         # Just providing the middleware
         $myMiddleware,
         # Alternative notation:
-        ['middleware' => $myMiddleware]
+        ['middleware' => $myMiddleware],
         # Providing a named middleware
         ['middleware' => $myMiddleware, 'name' => 'my_middleware'],
     ]);
@@ -236,7 +236,7 @@ In order to log API requests to the Firebase APIs, you can provide the factory w
 implementing ``Psr\Log\LoggerInterface``.
 
 The following example uses the `Monolog <https://github.com/Seldaek/monolog>`_ logger, but
-work with any `PSR-3 log implementation <https://packagist.org/providers/psr/log-implementation>`_.
+works with any `PSR-3 log implementation <https://packagist.org/providers/psr/log-implementation>`_.
 
 .. code-block:: php
 
@@ -257,8 +257,8 @@ work with any `PSR-3 log implementation <https://packagist.org/providers/psr/log
         logLevel: LogLevel::INFO,
     );
 
-    $options = $options->withGuzzleMiddleware($logMiddleware, 'http_debug_logs');
+    $options = HttpClientOptions::default()
+        ->withGuzzleMiddleware($logMiddleware, 'http_debug_logs');
 
     $factory = (new Factory())
-        ->withHttpClientOptions($clientOptions)
-    ;
+        ->withHttpClientOptions($options);
