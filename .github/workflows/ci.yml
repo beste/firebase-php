@@ -136,7 +136,7 @@ jobs:
           MATCHER_PATH: ${{ runner.tool_cache }}/php.json
 
       - name: Run PHPStan
-        run: XDEBUG_MODE=off tools/phpstan analyse --no-progress --error-format=github
+        run: XDEBUG_MODE=off tools/.phpstan/vendor/bin/phpstan analyse --no-progress --error-format=github
 
   dependency-audit:
     name: Composer Audit
@@ -237,9 +237,26 @@ jobs:
         if: ${{ matrix.id == 'rector' }}
         run: composer --working-dir=tools/.rector install --no-interaction --no-progress --ansi
 
+      - name: Cache Phive tools
+        if: ${{ matrix.id != 'rector' }}
+        id: phive-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tools/composer-normalize
+            tools/php-cs-fixer
+            tools/phpunit
+          key: ${{ runner.os }}-phive-tools-${{ hashFiles('.phive/phars.xml') }}
+
+      - name: Install Phive tools
+        if: ${{ matrix.id != 'rector' && steps.phive-cache.outputs.cache-hit != 'true' }}
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+        run: composer tools:install
+
       - name: Run Rector
         if: ${{ matrix.id == 'rector' }}
-        run: tools/rector --dry-run --ansi --no-progress-bar
+        run: tools/.rector/vendor/bin/rector --dry-run --ansi --no-progress-bar
 
       - name: Run PHP-CS-Fixer
         if: ${{ matrix.id == 'php-cs-fixer' }}
@@ -304,6 +321,22 @@ jobs:
           else
             composer update --no-interaction --no-progress --ansi --ignore-platform-req=ext-grpc
           fi
+
+      - name: Cache Phive tools
+        id: phive-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tools/composer-normalize
+            tools/php-cs-fixer
+            tools/phpunit
+          key: ${{ runner.os }}-phive-tools-${{ hashFiles('.phive/phars.xml') }}
+
+      - name: Install Phive tools
+        if: steps.phive-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+        run: composer tools:install
 
       - name: Setup problem matchers for PHP
         run: echo "::add-matcher::${MATCHER_PATH}"
@@ -386,6 +419,22 @@ jobs:
 
       - name: Install dependencies with Composer
         run: composer install --no-interaction --no-progress --ansi
+
+      - name: Cache Phive tools
+        id: phive-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tools/composer-normalize
+            tools/php-cs-fixer
+            tools/phpunit
+          key: ${{ runner.os }}-phive-tools-${{ hashFiles('.phive/phars.xml') }}
+
+      - name: Install Phive tools
+        if: steps.phive-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+        run: composer tools:install
 
       - name: Setup Problem Matchers for PHPUnit
         run: echo "::add-matcher::${MATCHER_PATH}"
@@ -472,6 +521,22 @@ jobs:
 
       - name: Install dependencies with Composer
         run: composer install --no-interaction --no-progress --ansi --ignore-platform-req=ext-grpc
+
+      - name: Cache Phive tools
+        id: phive-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tools/composer-normalize
+            tools/php-cs-fixer
+            tools/phpunit
+          key: ${{ runner.os }}-phive-tools-${{ hashFiles('.phive/phars.xml') }}
+
+      - name: Install Phive tools
+        if: steps.phive-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+        run: composer tools:install
 
       - name: Setup problem matchers for PHP
         run: echo "::add-matcher::${MATCHER_PATH}"

@@ -5,7 +5,7 @@
 /tests export-ignore
 /.phive export-ignore
 /tools export-ignore
-/tools/* binary
+/tools/phive binary
 
 /.editorconfig export-ignore
 /.git-blame-ignore-revs export-ignore
