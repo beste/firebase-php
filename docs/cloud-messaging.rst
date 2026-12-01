@@ -29,6 +29,7 @@ Getting started
 .. code-block:: php
 
     use Kreait\Firebase\Messaging\CloudMessage;
+    use Kreait\Firebase\Messaging\Notification;
 
     $message = CloudMessage::new()
         ->withNotification(Notification::create('Title', 'Body'))
@@ -187,19 +188,19 @@ Send messages in batches
 
     $messages = [
         // Either objects implementing Kreait\Firebase\Messaging\Message or arrays that can
-        // be parsed into to Kreait\Firebase\Messaging\CloudMessage objects
+        // be parsed into Kreait\Firebase\Messaging\CloudMessage objects
     ];
 
     /** @var Kreait\Firebase\Messaging\MulticastSendReport $sendReport **/
     $sendReport = $messaging->sendAll($messages);
 
-The ``sendMulticast()`` message is a convenience method to send one message to multiple devices.
+The ``sendMulticast()`` method is a convenience method to send one message to multiple devices.
 
 .. code-block:: php
 
     use Kreait\Firebase\Messaging\CloudMessage;
 
-    $message = CloudMessage::new(); // Any instance of Kreait\Messaging\Message
+    $message = CloudMessage::new(); // Any instance of Kreait\Firebase\Messaging\Message
     $deviceTokens = ['...', '...' /* ... */];
 
     /** @var Kreait\Firebase\Messaging\MulticastSendReport $sendReport **/
@@ -224,7 +225,7 @@ methods to determine the successes and failures of the multicasted message:
     // The following methods return arrays with registration token strings
     $successfulTargets = $report->validTokens(); // string[]
 
-    // Unknown tokens are tokens that are valid but not know to the currently
+    // Unknown tokens are tokens that are valid but not known to the currently
     // used Firebase project. This can, for example, happen when you are
     // sending from a project on a staging environment to tokens in a
     // production environment
@@ -267,7 +268,7 @@ are both optional.
         ->withBody('Changed body')
         ->withImageUrl('https://example.com/image.jpg');
 
-Once you have created a message with one of the methods described below,
+Once you have created a message with one of the methods described above,
 you can attach the notification to it:
 
 .. code-block:: php
@@ -281,7 +282,7 @@ Adding data
 The data attached to a message must be an array of key-value pairs
 where all keys and values are strings.
 
-Once you have created a message with one of the methods described below,
+Once you have created a message with one of the methods described above,
 you can attach data to it:
 
 .. code-block:: php
@@ -297,7 +298,7 @@ you can attach data to it:
 Adding target platform specific configuration
 *********************************************
 
-You can target platforms specific configuration to your messages.
+You can add target platform specific configuration to your messages.
 
 Android
 -------
@@ -408,7 +409,7 @@ The SDK provides helper methods to add sounds to messages:
 * ``ApnsConfig::withSound($sound)``
 
 .. note::
-    WebPush notification don't support the inclusion of sounds.
+    WebPush notifications don't support the inclusion of sounds.
 
 .. code-block:: php
 
@@ -472,19 +473,18 @@ Example
 
     $message = CloudMessage::new()
         ->withNotification([
-            'title' => 'If you had an iOS device…',
-            'body' => '… you would have received a very important message'
+            'title' => 'If you had an iOS device...',
+            'body' => '... you would have received a very important message',
         ])
         ->withLowestPossiblePriority()
         ->withApnsConfig(
             ApnsConfig::new()
                 ->withImmediatePriority()
-                ->withNotification([
-                    'title => 'A very important message…',
-                    'body' => '… that requires your immediate attention.'
+                ->withApsField('alert', [
+                    'title' => 'A very important message...',
+                    'body' => '... that requires your immediate attention.',
                 ])
-        )
-    ;
+        );
 
 
 ************
@@ -499,14 +499,14 @@ Firebase Messaging supports Emojis in Messages.
 
 .. code-block:: php
 
-    // You can copy and paste an emoji directly into you source code
+    // You can copy and paste an emoji directly into your source code
     $text = "This is an emoji 😀";
     $text = "This is an emoji \u{1F600}";
 
 
-*****************************
-Sending a raw/custom messages
-*****************************
+****************************
+Sending raw/custom messages
+****************************
 
 Instead of composing messages with the help of the ``CloudMessage`` builder, you can use
 ``RawMessageFromArray`` as a wrapper for a pre-compiled message payload. Alternatively,
@@ -786,7 +786,7 @@ syntactically correct, this usually has one of the following reasons:
     } catch (NotFound $e) {
         echo $e->getMessage();
         print_r($e->errors());
-        // If the message was send to a token, you can retrieve the unknown token
+        // If the message was sent to a token, you can retrieve the unknown token
         echo $e->token();
     }
 
@@ -826,19 +826,19 @@ in a short period of time, FCM servers will respond with a 429 RESOURCE_EXHAUSTE
     } catch (QuotaExceeded $e) {
         echo $e->getMessage();
         print_r($e->errors());
-        $retryAfter= $e->retryAfter();
+        $retryAfter = $e->retryAfter();
     }
 
 The ``QuotaExceeded`` exception provides a ``retryAfter()`` method which returns a ``DateTimeImmutable`` instance
-indicating when you can retry sending a subscription request.
+(or ``null`` if not provided by the server) indicating when you can retry sending a subscription request.
 
 Server errors
 -------------
 
 Sometimes, the Firebase servers are unavailable. If the server is kaputt, this will throw a ``ServerError`` exception,
 if it is "just" unavailable for the moment, this will throw a ``ServerUnavailable`` exception that provides a
-``retryAfter()`` method which returns a ``DateTimeImmutable`` instance indicating when you can retry sending the
-request.
+``retryAfter()`` method which returns a ``DateTimeImmutable`` instance (or ``null`` if not provided) indicating when
+you can retry sending the request.
 
 .. code-block:: php
 
@@ -850,7 +850,7 @@ request.
     } catch (ServerUnavailable $e) {
         echo 'The FCM servers are currently unavailable: '.$e->getMessage();
         print_r($e->errors());
-        $retryAfter= $e->retryAfter();
+        $retryAfter = $e->retryAfter();
     } catch (ServerError $e) {
         echo 'The FCM servers are broken: '.$e->getMessage();
         print_r($e->errors());
@@ -875,11 +875,13 @@ Error handling example
     } catch (MessagingErrors\ServerUnavailable $e) {
         $retryAfter = $e->retryAfter();
 
-        echo 'The FCM servers are currently unavailable. Retrying at '.$retryAfter->format(\DATE_ATOM);
+        if ($retryAfter !== null) {
+            echo 'The FCM servers are currently unavailable. Retrying at '.$retryAfter->format(\DATE_ATOM);
 
-        // This is just an example. Using `sleep()` will block your script execution, don't do this.
-        while ($retryAfter <= new DateTimeImmutable()) {
-            sleep(1);
+            // This is just an example. Using `sleep()` will block your script execution, don't do this.
+            while ($retryAfter > new DateTimeImmutable()) {
+                sleep(1);
+            }
         }
 
         $messaging->send($message);

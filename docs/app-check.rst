@@ -74,8 +74,8 @@ This performs an additional call to the App Check API and reports whether the to
 Create a Custom Provider
 ************************
 
-The Firebase Admin SDK has a built-in method for creating custom provider of Firebase App Check tokens.
-It creates a custom token and then exchanges it for Firebase App Check token that can be sent back to the client.
+The Firebase Admin SDK has a built-in method for creating a custom provider of Firebase App Check tokens.
+It creates a custom token and then exchanges it for a Firebase App Check token that can be sent back to the client.
 
 See https://firebase.google.com/docs/app-check/custom-provider for more information.
 
