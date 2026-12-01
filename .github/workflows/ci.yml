@@ -250,6 +250,8 @@ jobs:
 
       - name: Install Phive tools
         if: ${{ matrix.id != 'rector' && steps.phive-cache.outputs.cache-hit != 'true' }}
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
         run: composer tools:install
 
       - name: Run Rector
@@ -332,6 +334,8 @@ jobs:
 
       - name: Install Phive tools
         if: steps.phive-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
         run: composer tools:install
 
       - name: Setup problem matchers for PHP
@@ -428,6 +432,8 @@ jobs:
 
       - name: Install Phive tools
         if: steps.phive-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
         run: composer tools:install
 
       - name: Setup Problem Matchers for PHPUnit
@@ -528,6 +534,8 @@ jobs:
 
       - name: Install Phive tools
         if: steps.phive-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
         run: composer tools:install
 
       - name: Setup problem matchers for PHP
