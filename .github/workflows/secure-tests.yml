@@ -87,6 +87,20 @@ jobs:
       - name: Install dependencies with Composer
         run: composer install --no-interaction --no-progress --ansi
 
+      - name: Cache Phive tools
+        id: phive-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tools/composer-normalize
+            tools/php-cs-fixer
+            tools/phpunit
+          key: ${{ runner.os }}-phive-tools-${{ hashFiles('.phive/phars.xml') }}
+
+      - name: Install Phive tools
+        if: steps.phive-cache.outputs.cache-hit != 'true'
+        run: composer tools:install
+
       - name: Setup Problem Matchers for PHPUnit
         run: echo "::add-matcher::${MATCHER_PATH}"
         env:

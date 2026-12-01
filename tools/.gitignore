@@ -1,1 +1,7 @@
 /.phpunit.result.cache
+/composer-normalize
+/php-cs-fixer
+/phpstan
+/phpunit
+/phpunit.phar
+/rector
