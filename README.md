@@ -31,9 +31,7 @@ For more information, visit the [Firebase Admin PHP SDK documentation](https://f
 
 ## Installation
 
-The recommended way to install the Firebase Admin SDK is with [Composer](https://getcomposer.org).
-Composer is a dependency management tool for PHP that allows you to declare the dependencies
-your project needs and installs them into your project.
+Install the Firebase Admin SDK with [Composer](https://getcomposer.org):
 
 ```bash
 composer require "kreait/firebase-php:^8.0"

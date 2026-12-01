@@ -15,5 +15,5 @@ See [TESTING.md](TESTING.md) for prerequisites, local setup, test configuration,
 
 ## Thanks
 
-Support the project’s development and keep it sustainable by becoming
+Support the project's development and keep it sustainable by becoming
 a [GitHub Sponsor](https://github.com/sponsors/jeromegamez).

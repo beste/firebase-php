@@ -537,7 +537,7 @@ Example:
 Email verification
 ==================
 
-To generate an email verification link, provide the existing user’s unverified email and optional Action Code Settings.
+To generate an email verification link, provide the existing user's unverified email and optional Action Code Settings.
 The email used must belong to an existing user. Depending on the method you use, an email will be sent to the user,
 or you will get an email action link that you can use in a custom email.
 
@@ -555,7 +555,7 @@ or you will get an email action link that you can use in a custom email.
 Password reset
 ==============
 
-To generate a password reset link, provide the existing user’s email and optional Action Code Settings.
+To generate a password reset link, provide the existing user's email and optional Action Code Settings.
 The email used must belong to an existing user. Depending on the method you use, an email will be sent to the user,
 or you will get an email action link that you can use in a custom email.
 
@@ -589,7 +589,7 @@ Email link for sign-in
     The ActionCodeSettings object is required in this case to provide information on where to return the user after the
     link is clicked for sign-in completion.
 
-To generate a sign-in link, provide the user’s email and Action Code Settings. Depending on the method you use,
+To generate a sign-in link, provide the user's email and Action Code Settings. Depending on the method you use,
 an email will be sent to the user, or you will get an email action link that you can use in a custom email.
 
 .. code-block:: php

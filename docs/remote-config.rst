@@ -93,9 +93,6 @@ Add a parameter
 Parameter Value Types
 ---------------------
 
-.. note::
-    Support for Parameter Value Types has been added in version 7.4.0 of the SDK
-
 .. code-block:: php
 
     use Kreait\Firebase\RemoteConfig\Parameter;

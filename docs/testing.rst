@@ -114,6 +114,18 @@ Firebase Admin SDKs automatically connect to the Realtime Database emulator when
 .. code-block:: bash
 
     $ export FIREBASE_DATABASE_EMULATOR_HOST="localhost:9100"
+    $ firebase emulators:start --only database --project demo-project
+
+No service account or Google credentials are required:
+
+.. code-block:: php
+
+    use Kreait\Firebase\Factory;
+
+    $database = (new Factory())
+        ->withProjectId('demo-project')
+        ->withDatabaseUri('https://demo-project-default-rtdb.firebaseio.com')
+        ->createDatabase();
 
 Firestore Emulator
 ------------------

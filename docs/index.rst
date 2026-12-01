@@ -41,9 +41,7 @@ privileged environments (such as servers or cloud) in PHP.
 Installation
 ************
 
-The recommended way to install the Firebase Admin SDK is with `Composer <https://getcomposer.org>`_.
-Composer is a dependency management tool for PHP that allows you to declare the dependencies
-your project needs and installs them into your project.
+Install the Firebase Admin SDK with `Composer <https://getcomposer.org>`_:
 
 .. code-block:: bash
 

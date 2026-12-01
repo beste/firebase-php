@@ -3,7 +3,7 @@ Troubleshooting
 ###############
 
 .. note::
-    This SDK works with immutable objects until noted otherwise. You can recognize these
+    This SDK works with immutable objects unless noted otherwise. You can recognize these
     objects when they have a ``with*`` method. In that case, please keep in mind that in
     order to get hold of the changes you made, you will have to use the result of
     that method, e.g. ``$changedObject = $object->withChangedProperty();``.
@@ -25,10 +25,10 @@ possible errors by *catch* ing them):
     try {
         // The operation you want to perform
         echo 'OK';
-    } catch (FirebaseException $e} {
-        echo 'An error has occurred while working with the SDK: '.$e->getMessage;
+    } catch (FirebaseException $e) {
+        echo 'An error has occurred while working with the SDK: '.$e->getMessage();
     } catch (Throwable $e) {
-        echo 'A not-Firebase specific error has occurred: '.$e->getMessage;
+        echo 'A not-Firebase specific error has occurred: '.$e->getMessage();
     }
 
 This is especially useful when you encounter ``Fatal error: Uncaught GuzzleHttp\Exception\ClientException``
