@@ -8,6 +8,10 @@ an exabyte scale object storage solution with high availability and global redun
 This SDK provides a bridge to the `google/cloud-storage <https://packagist.org/packages/google/cloud-storage>`_
 package. You can enable the component in the SDK by adding the package to your project dependencies:
 
+.. code-block:: bash
+
+    composer require google/cloud-storage
+
 Before you start, please read about Firebase Cloud Storage in the official documentation:
 
 - `Firebase Cloud Storage <https://firebase.google.com/docs/storage/>`_
