@@ -9,15 +9,19 @@ Please update your remote URL if you have forked or cloned the repository.
 
 ## Unreleased
 
+## 8.8.0 - 2026-12-07
+
 ### Security improvements
 
+* Validated App IDs and debug token IDs in App Check before building request URLs.
 * Validated registration tokens in Cloud Messaging app instance lookups before building request URLs.
 
 ### App Check
 
 * Added support for managing App Check debug tokens: creating, listing, getting, updating and deleting
   debug tokens. The methods are exposed through the transitional
-  `Kreait\Firebase\Contract\AppCheckWithDebugTokens` contract.
+  `Kreait\Firebase\Contract\AppCheckWithDebugTokens` contract
+  ([#1167](https://github.com/beste/firebase-php/pull/1167)).
 
 ## 8.7.0 - 2026-11-21
 
