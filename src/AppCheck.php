@@ -13,12 +13,15 @@ use Kreait\Firebase\AppCheck\DebugToken;
 use Kreait\Firebase\AppCheck\VerifyAppCheckTokenResponse;
 use Kreait\Firebase\Contract\AppCheckWithDebugTokens;
 use Kreait\Firebase\Contract\AppCheckWithReplayProtection;
+use Kreait\Firebase\Exception\InvalidArgumentException;
 use SensitiveParameter;
 
 use function bin2hex;
 use function chr;
+use function in_array;
 use function is_array;
 use function ord;
+use function preg_match;
 use function random_bytes;
 use function str_split;
 use function vsprintf;
@@ -37,6 +40,8 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
 
     public function createToken(string $appId, AppCheckTokenOptions|array|null $options = null): AppCheckToken
     {
+        $this->assertValidAppId($appId);
+
         if (is_array($options)) {
             $options = AppCheckTokenOptions::fromArray($options);
         }
@@ -59,6 +64,7 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
 
     public function createDebugToken(string $appId, string $displayName, #[SensitiveParameter] ?string $token = null): DebugToken
     {
+        $this->assertValidAppId($appId);
         $token ??= $this->generateUuid4();
 
         return DebugToken::fromArray($this->client->createDebugToken($appId, $displayName, $token), $token);
@@ -66,11 +72,16 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
 
     public function getDebugToken(string $appId, string $debugTokenId): DebugToken
     {
+        $this->assertValidAppId($appId);
+        $this->assertValidDebugTokenId($debugTokenId);
+
         return DebugToken::fromArray($this->client->getDebugToken($appId, $debugTokenId));
     }
 
     public function listDebugTokens(string $appId): array
     {
+        $this->assertValidAppId($appId);
+
         $tokens = [];
         $pageToken = null;
 
@@ -89,12 +100,38 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
 
     public function updateDebugToken(string $appId, string $debugTokenId, string $displayName): DebugToken
     {
+        $this->assertValidAppId($appId);
+        $this->assertValidDebugTokenId($debugTokenId);
+
         return DebugToken::fromArray($this->client->updateDebugToken($appId, $debugTokenId, $displayName));
     }
 
     public function deleteDebugToken(string $appId, string $debugTokenId): void
     {
+        $this->assertValidAppId($appId);
+        $this->assertValidDebugTokenId($debugTokenId);
+
         $this->client->deleteDebugToken($appId, $debugTokenId);
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function assertValidAppId(string $appId): void
+    {
+        if (in_array($appId, ['.', '..'], true) || preg_match('/^[A-Za-z0-9:._-]+$/', $appId) !== 1) {
+            throw new InvalidArgumentException('Invalid App ID.');
+        }
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function assertValidDebugTokenId(string $debugTokenId): void
+    {
+        if (in_array($debugTokenId, ['.', '..'], true) || preg_match('/^[A-Za-z0-9._-]+$/', $debugTokenId) !== 1) {
+            throw new InvalidArgumentException('Invalid debug token ID.');
+        }
     }
 
     /**

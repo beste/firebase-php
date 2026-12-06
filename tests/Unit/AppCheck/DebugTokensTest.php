@@ -14,6 +14,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
+use Iterator;
 use Kreait\Firebase\AppCheck;
 use Kreait\Firebase\AppCheck\ApiClient;
 use Kreait\Firebase\AppCheck\AppCheckTokenGenerator;
@@ -22,7 +23,9 @@ use Kreait\Firebase\AppCheck\DebugToken;
 use Kreait\Firebase\Exception\AppCheck\AppCheckError;
 use Kreait\Firebase\Exception\AppCheck\PermissionDenied;
 use Kreait\Firebase\Exception\AppCheckApiExceptionConverter;
+use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Http\ErrorResponseParser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 
@@ -209,6 +212,52 @@ final class DebugTokensTest extends TestCase
         ]);
 
         $this->assertNull($debugToken->updateTime);
+    }
+
+    #[DataProvider('invalidAppIds')]
+    public function testInvalidAppIdIsRejectedBeforeRequest(string $appId): void
+    {
+        try {
+            $this->appCheck->listDebugTokens($appId); // @phpstan-ignore argument.type
+            $this->fail('Expected InvalidArgumentException was not thrown.');
+        } catch (InvalidArgumentException) {
+            $this->assertSame([], $this->requests);
+        }
+    }
+
+    #[DataProvider('invalidDebugTokenIds')]
+    public function testInvalidDebugTokenIdIsRejectedBeforeRequest(string $debugTokenId): void
+    {
+        try {
+            $this->appCheck->deleteDebugToken(self::APP_ID, $debugTokenId); // @phpstan-ignore argument.type
+            $this->fail('Expected InvalidArgumentException was not thrown.');
+        } catch (InvalidArgumentException) {
+            $this->assertSame([], $this->requests);
+        }
+    }
+
+    /**
+     * @return Iterator<array<int, string>>
+     */
+    public static function invalidAppIds(): Iterator
+    {
+        yield 'empty string' => [''];
+        yield 'current dot segment' => ['.'];
+        yield 'parent dot segment' => ['..'];
+        yield 'path traversal' => ['../../1:999:ios:xyz/debugTokens/victim'];
+        yield 'forward slash' => ['a/b'];
+        yield 'query string' => ['id?query=string'];
+        yield 'fragment' => ['id#fragment'];
+        yield 'percent encoding' => ['%2e%2e'];
+    }
+
+    /**
+     * @return Iterator<array<int, string>>
+     */
+    public static function invalidDebugTokenIds(): Iterator
+    {
+        yield from self::invalidAppIds();
+        yield 'colon' => ['id:customVerb'];
     }
 
     private function lastRequest(): RequestInterface
