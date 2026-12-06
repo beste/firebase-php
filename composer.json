@@ -140,7 +140,6 @@
             "@dependencies:install",
             "@tools:phpstan:install",
             "@tools:rector:install",
-            "@tools:firebase:install",
             "@tools:messaging:install",
             "@tools:link"
         ],
@@ -163,8 +162,6 @@
         "tools:bc:install": "XDEBUG_MODE=off composer --working-dir=tools/.bc install --no-interaction --no-progress --ansi",
         "tools:bc:update": "XDEBUG_MODE=off composer --working-dir=tools/.bc update --no-interaction --no-progress --ansi",
         "tools:docs:update": "uv lock --project docs --upgrade",
-        "tools:firebase:install": "npm ci --ignore-scripts --prefix tools/.firebase",
-        "tools:firebase:update": "npm update --ignore-scripts --prefix tools/.firebase",
         "tools:install": "XDEBUG_MODE=off tools/phive --no-progress install --trust-gpg-keys E82B2FB314E9906E,4AA394086372C20A,C00543248C87FB13",
         "tools:link": [
             "ln -snf phpunit tools/phpunit.phar",
@@ -188,7 +185,6 @@
             "XDEBUG_MODE=off tools/phive --no-progress update",
             "@tools:phpstan:update",
             "@tools:rector:update",
-            "@tools:firebase:update",
             "@tools:messaging:update",
             "@tools:docs:update",
             "@tools:link"

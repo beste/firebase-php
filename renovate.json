@@ -14,6 +14,18 @@
             "depNameTemplate": "python",
             "datasourceTemplate": "python-version",
             "versioningTemplate": "pep440"
+        },
+        {
+            "customType": "regex",
+            "description": "Update Firebase CLI standalone binary in CI workflows",
+            "managerFilePatterns": ["/^\\.github\\/workflows\\/[^/]+\\.ya?ml$/"],
+            "matchStrings": [
+                "FIREBASE_TOOLS_VERSION:[ \\t]+[\"']?(?<currentValue>v\\d+\\.\\d+\\.\\d+)[\"']?\\r?\\n[ \\t]+FIREBASE_TOOLS_SHA256:[ \\t]+[\"']?(?<currentDigest>[0-9a-f]{64})[\"']?"
+            ],
+            "depNameTemplate": "firebase/firebase-tools",
+            "datasourceTemplate": "github-release-attachments",
+            "versioningTemplate": "semver",
+            "depTypeTemplate": "uses-with"
         }
     ],
     "packageRules": [

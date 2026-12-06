@@ -19,12 +19,21 @@ Util::putenv('FIRESTORE_EMULATOR_HOST', 'localhost:8080');
 
 chdir(__DIR__.'/../..');
 
+$firebase = Util::getenv('FIREBASE_BIN') ?? 'firebase';
+
+exec(sprintf('command -v %s >/dev/null 2>&1', escapeshellarg($firebase)), $output, $checkExitCode);
+
+if ($checkExitCode !== 0) {
+    fwrite(STDERR, sprintf('Firebase CLI (%s) not found. Install firebase-cli or set FIREBASE_BIN.'.PHP_EOL, $firebase));
+    exit(1);
+}
+
 $phpunit = 'tools/phpunit --bootstrap tests/bootstrap-emulator.php --testsuite integration --group emulator';
 $phpunit .= ' '.implode(' ', array_map(escapeshellarg(...), array_slice($argv ?? [], 1)));
 
 $command = sprintf(
     '%s emulators:exec --only auth,database,firestore --project demo-firebase-php --non-interactive %s',
-    escapeshellarg(__DIR__.'/../../tools/.firebase/node_modules/.bin/firebase'),
+    escapeshellarg($firebase),
     escapeshellarg($phpunit),
 );
 
