@@ -365,6 +365,8 @@ jobs:
       key: cache-grpc
       php-version: '8.5'
       extensions: grpc
+      FIREBASE_TOOLS_VERSION: v15.38.1
+      FIREBASE_TOOLS_SHA256: 46852e021161ae0207cd880c08b21cb312747522643b14fee4126b5810803428
 
     steps:
       - name: Checkout code
@@ -441,19 +443,27 @@ jobs:
         env:
           MATCHER_PATH: ${{ runner.tool_cache }}/phpunit.json
 
-      - name: Set Up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
-
       - name: Set Up Java
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install Firebase Tools
-        run: composer tools:firebase:install
+      - name: Cache Firebase CLI
+        id: firebase-cli-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/firebase-tools
+          key: ${{ runner.os }}-firebase-tools-${{ env.FIREBASE_TOOLS_VERSION }}-${{ env.FIREBASE_TOOLS_SHA256 }}
+
+      - name: Install Firebase CLI
+        if: steps.firebase-cli-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cache/firebase-tools"
+          curl -fsSL "https://github.com/firebase/firebase-tools/releases/download/${FIREBASE_TOOLS_VERSION}/firebase-tools-linux" \
+            -o "$HOME/.cache/firebase-tools/firebase"
+          printf '%s  %s\n' "${FIREBASE_TOOLS_SHA256}" "$HOME/.cache/firebase-tools/firebase" | sha256sum -c -
+          chmod +x "$HOME/.cache/firebase-tools/firebase"
 
       - name: Run Emulator Tests
         env:
@@ -462,7 +472,7 @@ jobs:
           ZEND_DONT_UNLOAD_MODULES: "1"
         run: |
           mkdir -p build
-          php tests/bin/run-emulator-tests.php --coverage-clover=build/coverage.xml --log-junit=build/test-report.xml
+          FIREBASE_BIN="$HOME/.cache/firebase-tools/firebase" php tests/bin/run-emulator-tests.php --coverage-clover=build/coverage.xml --log-junit=build/test-report.xml
 
       - name: Upload emulator test results to Codecov
         if: ${{ !cancelled() }}

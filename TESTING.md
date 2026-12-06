@@ -4,9 +4,9 @@
 
 - PHP 8.3, 8.4, 8.5, or 8.6
 - Composer
-- Node.js 20.12 or later
+- Node.js 20.12 or later to generate registration tokens and FIDs
 - Google Chrome to generate registration tokens and FIDs
-- A Java Development Kit (JDK) for emulator tests (CI uses Java 21)
+- Firebase CLI (`firebase` on `PATH`, or set `FIREBASE_BIN`) and a Java Development Kit (JDK, CI uses Java 21) for emulator tests
 - The gRPC PHP extension for Firestore emulator and live integration tests
 - `jq` for the service account command in step 13, or another way to compact the JSON
 
@@ -109,7 +109,7 @@ You should now be able to run the integration tests with `composer test:integrat
 
 ## Emulator tests
 
-After installing dependencies and tools with `composer setup`, run:
+With the Firebase CLI available on `PATH` (or via `FIREBASE_BIN`) and dependencies installed with `composer setup`, run:
 
 ```bash
 composer test:emulator
