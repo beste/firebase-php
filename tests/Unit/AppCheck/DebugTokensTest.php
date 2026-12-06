@@ -18,6 +18,7 @@ use Kreait\Firebase\AppCheck;
 use Kreait\Firebase\AppCheck\ApiClient;
 use Kreait\Firebase\AppCheck\AppCheckTokenGenerator;
 use Kreait\Firebase\AppCheck\AppCheckTokenVerifier;
+use Kreait\Firebase\AppCheck\DebugToken;
 use Kreait\Firebase\Exception\AppCheck\AppCheckError;
 use Kreait\Firebase\Exception\AppCheck\PermissionDenied;
 use Kreait\Firebase\Exception\AppCheckApiExceptionConverter;
@@ -197,6 +198,17 @@ final class DebugTokensTest extends TestCase
         $this->expectException(AppCheckError::class);
 
         $this->appCheck->getDebugToken(self::APP_ID, 'missing');
+    }
+
+    public function testEmptyUpdateTimeIsTreatedAsNull(): void
+    {
+        $debugToken = DebugToken::fromArray([
+            'name' => self::TOKEN_NAME,
+            'displayName' => 'CI',
+            'updateTime' => '',
+        ]);
+
+        $this->assertNull($debugToken->updateTime);
     }
 
     private function lastRequest(): RequestInterface

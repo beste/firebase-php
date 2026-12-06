@@ -52,7 +52,7 @@ final readonly class DebugToken
         $lastSlash = strrpos($name, '/');
         $id = $lastSlash === false ? $name : substr($name, $lastSlash + 1);
 
-        $updateTime = isset($data['updateTime']) ? DT::toUTCDateTimeImmutable($data['updateTime']) : null;
+        $updateTime = ($data['updateTime'] ?? '') !== '' ? DT::toUTCDateTimeImmutable($data['updateTime']) : null;
 
         return new self(
             $name,
