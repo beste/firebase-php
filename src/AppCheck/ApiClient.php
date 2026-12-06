@@ -35,7 +35,7 @@ final readonly class ApiClient
      */
     public function exchangeCustomToken(string $appId, string $customToken): array
     {
-        $response = $this->post('apps/'.$appId.':exchangeCustomToken', [
+        $response = $this->request('POST', 'apps/'.$appId.':exchangeCustomToken', [
             'headers' => [
                 'Content-Type' => 'application/json; UTF-8',
             ],
@@ -57,7 +57,7 @@ final readonly class ApiClient
      */
     public function createDebugToken(string $appId, string $displayName, #[SensitiveParameter] string $token): array
     {
-        $response = $this->post('apps/'.$appId.'/debugTokens', [
+        $response = $this->request('POST', 'apps/'.$appId.'/debugTokens', [
             'headers' => [
                 'Content-Type' => 'application/json; UTF-8',
             ],
@@ -145,7 +145,8 @@ final readonly class ApiClient
      */
     public function verifyReplayProtection(#[SensitiveParameter] string $token, string $projectId): bool
     {
-        $response = $this->post(
+        $response = $this->request(
+            'POST',
             'https://firebaseappcheck.googleapis.com/v1beta/projects/'.$projectId.':verifyAppCheckToken',
             [
                 'headers' => [
@@ -167,16 +168,6 @@ final readonly class ApiClient
         }
 
         return $alreadyConsumed;
-    }
-
-    /**
-     * @param non-empty-string $path
-     * @param array<string, mixed>|null $options
-     * @throws AppCheckException
-     */
-    private function post(string $path, ?array $options = null): ResponseInterface
-    {
-        return $this->request('POST', $path, $options);
     }
 
     /**
