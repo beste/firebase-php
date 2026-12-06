@@ -130,7 +130,7 @@ abstract class IntegrationTestCase extends TestCase
      */
     private static function registrationTokensFromEnvironment(): array
     {
-        $tokens = Json::decode(Util::getenv('TEST_REGISTRATION_TOKENS') ?? '', true);
+        $tokens = Json::decode(Util::getenv('TEST_REGISTRATION_TOKENS') ?? '[]', true);
         $tokens = array_map(strval(...), $tokens);
         $tokens = array_map(trim(...), $tokens);
         $tokens = array_filter($tokens, fn(string $token): bool => $token !== '');
