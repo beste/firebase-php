@@ -9,10 +9,14 @@ use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
+use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\MessagingApiExceptionConverter;
 use Kreait\Firebase\Exception\MessagingException;
 use Psr\Http\Message\ResponseInterface;
 use Throwable;
+
+use function in_array;
+use function preg_match;
 
 /**
  * @internal
@@ -163,6 +167,12 @@ final readonly class AppInstanceApiClient
 
     public function getAppInstanceAsync(RegistrationToken $registrationToken): PromiseInterface
     {
+        try {
+            $this->assertValidRegistrationToken($registrationToken);
+        } catch (Throwable $e) {
+            return Create::rejectionFor($this->errorHandler->convertException($e));
+        }
+
         return $this->client
             ->requestAsync('GET', '/iid/'.$registrationToken->value().'?details=true')
             ->then(static function (ResponseInterface $response) use ($registrationToken): AppInstance {
@@ -180,6 +190,7 @@ final readonly class AppInstanceApiClient
     public function getAppInstance(RegistrationToken $registrationToken): AppInstance
     {
         try {
+            $this->assertValidRegistrationToken($registrationToken);
             $response = $this->client->request('GET', '/iid/'.$registrationToken->value().'?details=true');
         } catch (Throwable $e) {
             throw $this->errorHandler->convertException($e);
@@ -192,5 +203,17 @@ final readonly class AppInstanceApiClient
         }
 
         return AppInstance::fromRawData($registrationToken, $data);
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function assertValidRegistrationToken(RegistrationToken $registrationToken): void
+    {
+        $value = $registrationToken->value();
+
+        if (in_array($value, ['.', '..'], true) || preg_match('/^[A-Za-z0-9:._-]+$/', $value) !== 1) {
+            throw new InvalidArgumentException('Invalid registration token.');
+        }
     }
 }

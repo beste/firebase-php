@@ -9,6 +9,10 @@ Please update your remote URL if you have forked or cloned the repository.
 
 ## Unreleased
 
+### Security improvements
+
+* Validated registration tokens in Cloud Messaging app instance lookups before building request URLs.
+
 ### App Check
 
 * Added support for managing App Check debug tokens: creating, listing, getting, updating and deleting
