@@ -14,6 +14,11 @@ use Kreait\Firebase\Auth\SignIn;
 use Kreait\Firebase\Auth\SignIn\FailedToSignIn;
 use Kreait\Firebase\Auth\SignIn\GuzzleHandler;
 use Kreait\Firebase\Auth\SignInAnonymously;
+use Kreait\Firebase\Auth\SignInWithCustomToken;
+use Kreait\Firebase\Auth\SignInWithEmailAndOobCode;
+use Kreait\Firebase\Auth\SignInWithEmailAndPassword;
+use Kreait\Firebase\Auth\SignInWithIdpCredentials;
+use Kreait\Firebase\Auth\SignInWithRefreshToken;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 
 use PHPUnit\Framework\TestCase;
@@ -92,5 +97,28 @@ final class GuzzleHandlerTest extends TestCase
         $this->assertSame('refresh_token', $result->refreshToken());
         $this->assertSame('access_token', $result->accessToken());
         $this->assertSame(3600, $result->ttl());
+    }
+
+    public function testItHandlesAllSignInActions(): void
+    {
+        $actions = [
+            SignInAnonymously::new()->withTenantId('tenant-1'),
+            SignInWithCustomToken::fromValue('custom-token')->withTenantId('tenant-1'),
+            SignInWithEmailAndPassword::fromValues('user@example.com', 'secret')->withTenantId('tenant-1'),
+            SignInWithEmailAndOobCode::fromValues('user@example.com', 'oob-code')->withTenantId('tenant-1'),
+            SignInWithIdpCredentials::withAccessTokenAndOauthTokenSecret('google.com', 'at', 'sec')
+                ->withLinkingIdToken('link')
+                ->withRawNonce('nonce')
+                ->withRequestUri('http://localhost')
+                ->withTenantId('tenant-1'),
+            SignInWithIdpCredentials::withIdToken('google.com', 'idt'),
+            SignInWithRefreshToken::fromValue('refresh-token')->withTenantId('tenant-1'),
+        ];
+
+        foreach ($actions as $action) {
+            $this->httpResponses->append(new Response(200, [], '{"idToken":"id","refreshToken":"ref","localId":"uid"}'));
+            $result = $this->handler->handle($action);
+            $this->assertSame('id', $result->idToken());
+        }
     }
 }
