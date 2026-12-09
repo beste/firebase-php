@@ -11,10 +11,12 @@ use Kreait\Firebase\Factory;
 use Kreait\Firebase\Util;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
-use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
-use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
+
+use function array_key_exists;
+use function getenv;
+use function putenv;
 
 /**
  * @internal
@@ -22,17 +24,59 @@ use PHPUnit\Framework\TestCase;
 #[Group('grpc')]
 #[Group('emulator')]
 #[RequiresPhpExtension('grpc')]
-#[RunTestsInSeparateProcesses]
-#[PreserveGlobalState(false)]
 final class FirestoreEmulatorTest extends TestCase
 {
+    /** @var array<string, string|false> */
+    private array $savedEnv = [];
+
+    /** @var array<string, mixed> */
+    private array $savedServer = [];
+
+    /** @var array<string, mixed> */
+    private array $savedEnvSuperglobal = [];
+
     protected function setUp(): void
     {
         parent::setUp();
 
+        foreach (['FIRESTORE_EMULATOR_HOST', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT'] as $name) {
+            $this->savedEnv[$name] = getenv($name);
+            if (array_key_exists($name, $_SERVER)) {
+                $this->savedServer[$name] = $_SERVER[$name];
+            }
+            if (array_key_exists($name, $_ENV)) {
+                $this->savedEnvSuperglobal[$name] = $_ENV[$name];
+            }
+        }
+
         Util::putenv('FIRESTORE_EMULATOR_HOST', '127.0.0.1:8080');
         Util::putenv('GOOGLE_APPLICATION_CREDENTIALS', 'credentials-must-not-be-used');
         Util::rmenv('GOOGLE_CLOUD_PROJECT');
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->savedEnv as $name => $value) {
+            if ($value === false) {
+                putenv($name);
+            } else {
+                putenv($name.'='.$value);
+            }
+
+            if (array_key_exists($name, $this->savedServer)) {
+                $_SERVER[$name] = $this->savedServer[$name];
+            } else {
+                unset($_SERVER[$name]);
+            }
+
+            if (array_key_exists($name, $this->savedEnvSuperglobal)) {
+                $_ENV[$name] = $this->savedEnvSuperglobal[$name];
+            } else {
+                unset($_ENV[$name]);
+            }
+        }
+
+        parent::tearDown();
     }
 
     public function testItIgnoresInvalidCredentialsWithAnExplicitProjectId(): void

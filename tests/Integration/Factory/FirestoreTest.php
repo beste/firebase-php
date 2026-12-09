@@ -17,84 +17,50 @@ use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 #[RequiresPhpExtension('grpc')]
 final class FirestoreTest extends IntegrationTestCase
 {
-    /**
-     * If we write a document into the instance created without an explicit database name,
-     * we should be able to read it from the instance created with an explicit database name.
-     */
-    public function testItUsesTheDefaultDatabaseByDefault(): void
+    public function testDefaultAndUnknownDatabase(): void
     {
-        $collection = __FUNCTION__;
         $documentName = __FUNCTION__.self::randomString();
 
-        $default = self::$factory->createFirestore()->database()->collection($collection);
-        $explicit = self::$factory->createFirestore('(default)')->database()->collection($collection);
+        $default = self::$factory->createFirestore()->database()->collection(__FUNCTION__);
+        $explicit = self::$factory->createFirestore('(default)')->database()->collection(__FUNCTION__);
 
         try {
             $default->document($documentName)->create(['field' => 'value']);
 
-            $this->assertTrue($explicit->document($documentName)->snapshot()->exists());
-            $this->assertSame(['field' => 'value'], $explicit->document($documentName)->snapshot()->data());
+            $snapshot = $explicit->document($documentName)->snapshot();
+            $this->assertTrue($snapshot->exists());
+            $this->assertSame(['field' => 'value'], $snapshot->data());
         } finally {
             $default->document($documentName)->delete();
         }
-    }
 
-    public function testItCannotConnectToAnUnknownDatabase(): void
-    {
-        $name = self::randomString();
-
-        $database = self::$factory->createFirestore($name)->database();
-
+        $unknownName = self::randomString();
         $this->expectException(Exception::class);
-        // No need to deserialize the returned JSON
-        $this->expectExceptionMessageMatches("/$name/");
+        $this->expectExceptionMessageMatches("/{$unknownName}/");
 
-        $database->collection('foo')->document(__FUNCTION__)->create();
+        self::$factory->createFirestore($unknownName)->database()->collection('foo')->document($documentName)->create();
     }
 
-    public function testItCanConnectToACustomDatabase(): void
+    public function testCustomDatabaseAndAdditionalConfig(): void
     {
-        $collection = __FUNCTION__;
-        $documentName = __FUNCTION__.self::randomString();
+        $customDbName = Util::getenv('TEST_FIRESTORE_CUSTOM_DB_NAME');
+        if ($customDbName === null) {
+            $this->markTestSkipped('No custom Firestore DB name set via `TEST_FIRESTORE_CUSTOM_DB_NAME`');
+        }
 
-        $database = self::$factory->createFirestore($this->customDBName())->database();
+        $documentName = __FUNCTION__.self::randomString();
+        $byArg = self::$factory->createFirestore($customDbName)->database()->collection(__FUNCTION__);
+        $byConfig = self::$factory
+            ->withFirestoreClientConfig(['database' => $customDbName])
+            ->createFirestore()
+            ->database()
+            ->collection(__FUNCTION__);
 
         try {
-            $database->collection($collection)->document($documentName)->create();
-            $this->assertTrue($database->collection($collection)->document($documentName)->snapshot()->exists());
+            $byArg->document($documentName)->create(['ok' => true]);
+            $this->assertTrue($byConfig->document($documentName)->snapshot()->exists());
         } finally {
-            $database->collection($collection)->document($documentName)->delete();
+            $byArg->document($documentName)->delete();
         }
-    }
-
-    public function testItSupportsAdditionalFirestoreConfig(): void
-    {
-        $collection = __FUNCTION__;
-        $documentName = __FUNCTION__.self::randomString();
-
-        $database = self::$factory
-            ->withFirestoreClientConfig(['database' => $this->customDBName()])
-            ->createFirestore()->database();
-
-        try {
-            $database->collection($collection)->document($documentName)->create();
-            $this->assertTrue($database->collection($collection)->document($documentName)->snapshot()->exists());
-        } finally {
-            $database->collection($collection)->document($documentName)->delete();
-        }
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    private function customDBName(): string
-    {
-        $customDBName = Util::getenv('TEST_FIRESTORE_CUSTOM_DB_NAME');
-
-        if ($customDBName === null) {
-            $this->markTestSkipped('No custom Firestore DB name set via the environment variable `TEST_FIRESTORE_CUSTOM_DB_NAME`');
-        }
-
-        return $customDBName;
     }
 }

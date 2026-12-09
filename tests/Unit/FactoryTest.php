@@ -1,0 +1,231 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kreait\Firebase\Tests\Unit;
+
+use Beste\Cache\InMemoryCache;
+use Beste\Clock\FrozenClock;
+use Closure;
+use DateTimeImmutable;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
+use Kreait\Firebase\Exception\InvalidArgumentException;
+use Kreait\Firebase\Factory;
+use Kreait\Firebase\Http\HttpClientOptions;
+use Kreait\Firebase\Messaging\CloudMessage;
+use Kreait\Firebase\Messaging\Event\MessagesSent;
+use Kreait\Firebase\RemoteConfig\Event\TemplatePublished;
+use Kreait\Firebase\RemoteConfig\Template;
+use PHPUnit\Framework\TestCase;
+use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Http\Message\RequestInterface;
+use RuntimeException;
+
+use function count;
+use function file_exists;
+use function openssl_pkey_export;
+use function openssl_pkey_new;
+use function sys_get_temp_dir;
+use function tempnam;
+use function unlink;
+
+use const OPENSSL_KEYTYPE_RSA;
+
+/**
+ * @internal
+ */
+final class FactoryTest extends TestCase
+{
+    /** @var array<non-empty-string, string> */
+    private static array $serviceAccount;
+
+    public static function setUpBeforeClass(): void
+    {
+        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        if ($key === false || !openssl_pkey_export($key, $privateKey)) {
+            throw new RuntimeException('Unable to generate test RSA key');
+        }
+
+        self::$serviceAccount = [
+            'type' => 'service_account',
+            'project_id' => 'demo-project',
+            'client_email' => 'test@demo-project.iam.gserviceaccount.com',
+            'private_key' => $privateKey,
+        ];
+    }
+
+    public function testItAppliesGuzzleConfigOptionsAndAllMiddlewareForms(): void
+    {
+        $sink = tempnam(sys_get_temp_dir(), 'fb-sink-');
+        $this->assertIsString($sink);
+        unlink($sink);
+
+        $calls = [];
+        $closureMiddleware = static function (callable $handler) use (&$calls): Closure {
+            return static function (RequestInterface $request, array $options) use ($handler, &$calls) {
+                $calls[] = 'closure';
+
+                return $handler($request, $options);
+            };
+        };
+        $arrayMiddleware = static function (callable $handler) use (&$calls): Closure {
+            return static function (RequestInterface $request, array $options) use ($handler, &$calls) {
+                $calls[] = 'array';
+
+                return $handler($request, $options);
+            };
+        };
+        $staticMiddleware = new class {
+            public static bool $invoked = false;
+
+            public static function handle(callable $handler): Closure
+            {
+                return static function (RequestInterface $request, ?array $options = null) use ($handler) {
+                    self::$invoked = true;
+
+                    return $handler($request, $options);
+                };
+            }
+        };
+        $staticMiddleware::$invoked = false;
+
+        $invokableMiddleware = new class {
+            public bool $invoked = false;
+
+            public function __invoke(callable $handler): Closure
+            {
+                return function (RequestInterface $request, ?array $options = null) use ($handler) {
+                    $this->invoked = true;
+
+                    return $handler($request, $options);
+                };
+            }
+        };
+
+        $mock = new MockHandler([
+            new Response(200, [], '{"access_token":"tok","expires_in":3600}'),
+            new Response(200, [], '"ok"'),
+        ]);
+
+        $options = HttpClientOptions::default()
+            ->withGuzzleHandler($mock)
+            ->withGuzzleConfigOption('sink', $sink)
+            ->withGuzzleMiddleware($closureMiddleware)
+            ->withGuzzleMiddlewares([
+                ['middleware' => $arrayMiddleware, 'name' => 'named'],
+                [$staticMiddleware::class, 'handle'],
+                $invokableMiddleware,
+            ]);
+
+        try {
+            $client = (new Factory())
+                ->withServiceAccount(self::$serviceAccount)
+                ->withHttpClientOptions($options)
+                ->createApiClient();
+
+            $response = $client->get('https://example.test/ping');
+            $this->assertSame('"ok"', (string) $response->getBody());
+            $this->assertFileExists($sink);
+            $this->assertSame(['closure', 'array'], $calls);
+            $this->assertTrue($staticMiddleware::$invoked);
+            $this->assertTrue($invokableMiddleware->invoked);
+        } finally {
+            if (file_exists($sink)) {
+                unlink($sink);
+            }
+        }
+    }
+
+    public function testBuilderConfigurationReachesCreatedServices(): void
+    {
+        $clock = FrozenClock::fromUTC();
+        $cache = new InMemoryCache($clock);
+        $dispatcher = new class implements EventDispatcherInterface {
+            /** @var list<object> */
+            public array $events = [];
+
+            public function dispatch(object $event): object
+            {
+                $this->events[] = $event;
+
+                return $event;
+            }
+        };
+
+        /** @var list<RequestInterface> $capturedRequests */
+        $capturedRequests = [];
+        $stack = HandlerStack::create(new MockHandler([
+            // Cached OAuth token fetched once via AppCheck and shared across all services via authTokenCache
+            new Response(200, [], '{"access_token":"tok","expires_in":3600}'),
+            // AppCheck listDebugTokens
+            new Response(200, [], '{}'),
+            // Database getValue
+            new Response(200, [], 'null'),
+            // Messaging sendAll
+            new Response(200, [], '{"name":"projects/demo-project/messages/1"}'),
+            // RemoteConfig publish
+            new Response(200, ['ETag' => 'etag-1'], '{}'),
+        ]));
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$capturedRequests): RequestInterface {
+            $capturedRequests[] = $request;
+
+            return $request;
+        }));
+
+        $factory = (new Factory())
+            ->withServiceAccount(self::$serviceAccount)
+            ->withProjectId('demo-project')
+            ->withTenantId('demo-tenant')
+            ->withDefaultStorageBucket('demo-bucket')
+            ->withDefaultCache($cache)
+            ->withVerifierCache($cache)
+            ->withAuthTokenCache($cache)
+            ->withKeySetCache($cache)
+            ->withClock($clock)
+            ->withEventDispatcher($dispatcher)
+            ->withHttpClientOptions(HttpClientOptions::default()->withGuzzleHandler($stack))
+            ->withDatabaseAuthVariableOverride(['uid' => 'user-1']);
+
+        $this->assertSame([], $factory->createAppCheck()->listDebugTokens('1:123:web:abc'));
+        $this->assertNotSame([], $capturedRequests);
+        $this->assertStringContainsString('projects/demo-project/apps/1:123:web:abc/debugTokens', (string) $capturedRequests[count($capturedRequests) - 1]->getUri());
+
+        $db = $factory->createDatabase();
+        $this->assertSame('https://demo-project.firebaseio.com/', (string) $db->getReference());
+        $db->getReference('ping')->getValue();
+        $this->assertStringContainsString('auth_variable_override', $capturedRequests[count($capturedRequests) - 1]->getUri()->getQuery());
+
+        $this->assertSame('demo-bucket', $factory->createStorage()->getBucket()->name());
+
+        $token = $factory->createAuth()->createCustomToken('user-1', [], 600);
+        $this->assertSame('demo-tenant', $token->claims()->get('tenant_id'));
+        $exp = $token->claims()->get('exp');
+        $this->assertInstanceOf(DateTimeImmutable::class, $exp);
+        $this->assertSame($clock->now()->getTimestamp() + 600, $exp->getTimestamp());
+
+        $factory->createMessaging()->sendAll([CloudMessage::new()->withToken('tok')]);
+        $factory->createRemoteConfig()->publish(Template::new());
+
+        $this->assertCount(2, $dispatcher->events);
+        $this->assertInstanceOf(MessagesSent::class, $dispatcher->events[0]);
+        $this->assertInstanceOf(TemplatePublished::class, $dispatcher->events[1]);
+    }
+
+    public function testInvalidDatabaseUriAndProjectIdThrow(): void
+    {
+        try {
+            (new Factory())->withDatabaseUri('   ');
+            $this->fail('Expected InvalidArgumentException for empty database URI.');
+        } catch (InvalidArgumentException) {
+            // Expected
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        (new Factory())
+            ->withServiceAccount([...self::$serviceAccount, 'project_id' => 'INVALID_ID!'])
+            ->createAuth();
+    }
+}
