@@ -55,10 +55,13 @@ final class SourceTest extends TestCase
 
     public function testItRejectsInvalidFiles(): void
     {
+        $path = sys_get_temp_dir().'/'.uniqid(base64_encode(__METHOD__), true).'.json';
+
         $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($path);
         $this->expectExceptionMessageMatches('/no such file/i');
 
-        Source::parse(sys_get_temp_dir().'/'.uniqid(base64_encode(__METHOD__), true).'.json');
+        Source::parse($path);
     }
 
     public function testItSupportsArrays(): void

@@ -54,7 +54,10 @@ final readonly class Source implements IteratorAggregate
         try {
             $file = new SplFileObject($value);
         } catch (Throwable $e) {
-            throw new InvalidArgumentException(message: $e->getMessage(), previous: $e);
+            throw new InvalidArgumentException(
+                message: "Unable to open `$value`: {$e->getMessage()}",
+                previous: $e,
+            );
         }
 
         $fileSize = $file->getSize();
