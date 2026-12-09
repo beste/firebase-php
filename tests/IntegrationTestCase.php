@@ -14,7 +14,7 @@ use function bin2hex;
 use function hrtime;
 use function mb_strtolower;
 use function random_bytes;
-use function sleep;
+use function usleep;
 
 /**
  * @internal
@@ -24,6 +24,8 @@ abstract class IntegrationTestCase extends TestCase
     protected static Factory $factory;
 
     protected static mixed $credentials;
+
+    private static ?string $initializedCredentials = null;
 
     /**
      * @var non-empty-string|null
@@ -55,12 +57,15 @@ abstract class IntegrationTestCase extends TestCase
             self::markTestSkipped('The integration tests require credentials');
         }
 
-        self::$credentials = $credentials;
-        self::$factory = (new Factory())->withServiceAccount($credentials);
-        self::$registrationTokens = self::registrationTokensFromEnvironment();
-        self::$rtdbUrl = Util::getenv('TEST_FIREBASE_RTDB_URI');
-        self::$tenantId = Util::getenv('TEST_FIREBASE_TENANT_ID');
-        self::$appId = Util::getenv('TEST_FIREBASE_APP_ID');
+        if (self::$initializedCredentials !== $credentials) {
+            self::$credentials = $credentials;
+            self::$factory = (new Factory())->withServiceAccount($credentials);
+            self::$registrationTokens = self::registrationTokensFromEnvironment();
+            self::$rtdbUrl = Util::getenv('TEST_FIREBASE_RTDB_URI');
+            self::$tenantId = Util::getenv('TEST_FIREBASE_TENANT_ID');
+            self::$appId = Util::getenv('TEST_FIREBASE_APP_ID');
+            self::$initializedCredentials = $credentials;
+        }
     }
 
     /**
@@ -105,7 +110,7 @@ abstract class IntegrationTestCase extends TestCase
         $conditionIsMet = $condition();
 
         while (!$conditionIsMet && hrtime(true) < $retryUntil) {
-            sleep(1);
+            usleep(250_000);
             $conditionIsMet = $condition();
         }
 
