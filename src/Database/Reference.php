@@ -102,7 +102,7 @@ final readonly class Reference implements Stringable
      */
     public function getChild(string $path): self
     {
-        $childPath = sprintf('/%s/%s', trim($this->uri->getPath(), '/'), trim($path, '/'));
+        $childPath = '/'.trim(trim($this->uri->getPath(), '/').'/'.trim($path, '/'), '/');
 
         try {
             return new self($this->uri->withPath($childPath), $this->apiClient);

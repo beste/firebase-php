@@ -50,6 +50,8 @@ final class ReferenceTest extends TestCase
         $this->assertSame('key', $child->getKey());
         $this->assertSame('parent/key', $child->getPath());
         $this->assertSame('/parent/key', $child->getUri()->getPath());
+        $this->assertSame('https://project.firebaseio.com/parent/key', (string) $child);
+        $this->assertSame('https://project.firebaseio.com/parent/key/leaf', (string) $child->getChild('leaf'));
         $this->assertSame('parent', $child->getParent()->getPath());
         $this->assertSame('/', $child->getRoot()->getUri()->getPath());
 
