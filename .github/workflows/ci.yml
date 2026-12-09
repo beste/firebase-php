@@ -10,6 +10,7 @@ on:
       - "phpstan.neon.dist"
       - "phpunit.xml.dist"
       - "firebase.json"
+      - "infection.json5.dist"
       - ".php-cs-fixer.dist.php"
       - "rector.php"
       - "tools/**"
@@ -25,6 +26,7 @@ on:
       - "phpstan.neon.dist"
       - "phpunit.xml.dist"
       - "firebase.json"
+      - "infection.json5.dist"
       - ".php-cs-fixer.dist.php"
       - "rector.php"
       - "tools/**"
@@ -244,6 +246,7 @@ jobs:
         with:
           path: |
             tools/composer-normalize
+            tools/infection
             tools/php-cs-fixer
             tools/phpunit
           key: ${{ runner.os }}-phive-tools-${{ hashFiles('.phive/phars.xml') }}
@@ -328,6 +331,7 @@ jobs:
         with:
           path: |
             tools/composer-normalize
+            tools/infection
             tools/php-cs-fixer
             tools/phpunit
           key: ${{ runner.os }}-phive-tools-${{ hashFiles('.phive/phars.xml') }}
@@ -428,6 +432,7 @@ jobs:
         with:
           path: |
             tools/composer-normalize
+            tools/infection
             tools/php-cs-fixer
             tools/phpunit
           key: ${{ runner.os }}-phive-tools-${{ hashFiles('.phive/phars.xml') }}
@@ -538,6 +543,7 @@ jobs:
         with:
           path: |
             tools/composer-normalize
+            tools/infection
             tools/php-cs-fixer
             tools/phpunit
           key: ${{ runner.os }}-phive-tools-${{ hashFiles('.phive/phars.xml') }}
@@ -592,6 +598,84 @@ jobs:
           files: ./build/code-coverage.xml
           flags: unit
           fail_ci_if_error: false
+
+  mutation-testing:
+    name: Mutation Testing (PHP 8.5)
+    if: ${{ github.event_name == 'pull_request' }}
+    needs:
+      - tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.5"
+          tools: composer, pecl
+          coverage: xdebug
+
+      - name: Get Composer cache directory
+        id: composer-cache
+        shell: bash
+        run: |
+          echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer cache directory
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-${{ hashFiles('composer.json', 'composer.lock') }}
+          restore-keys: ${{ runner.os }}-composer-
+
+      - name: Install dependencies with Composer
+        run: composer install --no-interaction --no-progress --ansi --ignore-platform-req=ext-grpc
+
+      - name: Cache PHPStan dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/.phpstan/vendor
+          key: ${{ runner.os }}-phpstan-tools-${{ hashFiles('tools/.phpstan/composer.lock') }}
+
+      - name: Install PHPStan dependencies
+        run: composer --working-dir=tools/.phpstan install --no-interaction --no-progress --ansi
+
+      - name: Cache Phive tools
+        id: phive-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tools/composer-normalize
+            tools/infection
+            tools/php-cs-fixer
+            tools/phpunit
+          key: ${{ runner.os }}-phive-tools-${{ hashFiles('.phive/phars.xml') }}
+
+      - name: Install Phive tools
+        if: steps.phive-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+        run: composer tools:install
+
+      - name: Run Infection
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          XDEBUG_MODE: coverage
+        run: |
+          tools/infection \
+            --no-interaction \
+            --no-progress \
+            --git-diff-lines \
+            --git-diff-base="origin/${BASE_REF}" \
+            --only-covering-test-cases \
+            --logger-github \
+            --show-mutations
 
   bc-check:
     name: Backward Compatibility Check

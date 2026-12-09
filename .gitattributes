@@ -16,6 +16,7 @@
 /.readthedocs.yaml export-ignore
 /codecov.yml export-ignore
 /firebase.json export-ignore
+/infection.json5.dist export-ignore
 /lychee.toml export-ignore
 /phpstan.neon.dist export-ignore
 /phpunit.xml.dist export-ignore

@@ -152,6 +152,25 @@ Then disconnect external networking, leaving loopback available, and run `compos
 pass without access to Firebase or Google APIs. Firebase CLI update checks or telemetry may still attempt external
 connections; failures of those optional requests must not prevent the tests from passing.
 
+## Mutation testing
+
+Mutation testing runs with [Infection](https://infection.github.io/) against the unit test suite (`--testsuite=unit`)
+and uses PHPStan to catch type-invalid escaped mutants. It requires Xdebug or PCOV for coverage collection:
+
+```bash
+composer test:mutation
+```
+
+You can scope a run to specific paths or changed lines:
+
+```bash
+composer test:mutation -- src/Value/Uid.php
+composer test:mutation -- --git-diff-lines --git-diff-base=8.x
+```
+
+Reports are written to `build/infection/`. Pull request CI runs Infection on changed lines with GitHub annotations and
+does not block merges on escaped mutants.
+
 ## Coverage and pre-push checks
 
 Run `composer test:coverage` to generate coverage for the full PHPUnit suite using the normal bootstrap. Live
