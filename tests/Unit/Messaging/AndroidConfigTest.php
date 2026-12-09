@@ -32,19 +32,26 @@ final class AndroidConfigTest extends TestCase
             ],
         ];
 
+        $original = AndroidConfig::new();
+        $config = $original->withDefaultSound();
+
+        $this->assertNotSame($original, $config);
         $this->assertJsonStringEqualsJsonString(
             Json::encode($expected),
-            Json::encode(AndroidConfig::new()->withDefaultSound()),
+            Json::encode($config),
         );
     }
 
     public function testItCanHaveAPriority(): void
     {
-        $config = AndroidConfig::new()->withNormalMessagePriority();
-        $this->assertSame('normal', $config->jsonSerialize()['priority']);
+        $original = AndroidConfig::new();
+        $normal = $original->withNormalMessagePriority();
+        $this->assertNotSame($original, $normal);
+        $this->assertSame('normal', $normal->jsonSerialize()['priority']);
 
-        $config = AndroidConfig::new()->withHighMessagePriority();
-        $this->assertSame('high', $config->jsonSerialize()['priority']);
+        $high = $original->withHighMessagePriority();
+        $this->assertNotSame($original, $high);
+        $this->assertSame('high', $high->jsonSerialize()['priority']);
     }
 
     /**
@@ -118,6 +125,7 @@ final class AndroidConfigTest extends TestCase
     public static function invalidTtlValues(): Iterator
     {
         yield 'wrong suffix' => ['1m'];
+        yield 'leading junk' => ['abc1'];
         yield 'negative int' => [-1];
         yield 'negative string' => ['-1'];
         yield 'negative string with suffix' => ['-1s'];

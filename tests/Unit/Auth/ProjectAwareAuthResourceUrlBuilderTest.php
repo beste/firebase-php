@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kreait\Firebase\Tests\Unit\Auth;
 
 use Kreait\Firebase\Auth\ProjectAwareAuthResourceUrlBuilder;
+use Kreait\Firebase\Util;
 use PHPUnit\Framework\TestCase;
 
 use function putenv;
@@ -21,10 +22,15 @@ final class ProjectAwareAuthResourceUrlBuilderTest extends TestCase
     protected function setUp(): void
     {
         // Make sure the environment variable is not set (just in case it is set by an integration test)
-        putenv('FIREBASE_AUTH_EMULATOR_HOST');
+        Util::rmenv('FIREBASE_AUTH_EMULATOR_HOST');
 
         $this->projectId = 'my-project';
         $this->builder = ProjectAwareAuthResourceUrlBuilder::forProject($this->projectId);
+    }
+
+    protected function tearDown(): void
+    {
+        Util::rmenv('FIREBASE_AUTH_EMULATOR_HOST');
     }
 
     public function testItUsesTheGivenProjectId(): void

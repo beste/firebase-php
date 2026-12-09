@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kreait\Firebase\Tests\Unit\Auth;
 
 use Kreait\Firebase\Auth\TenantAwareAuthResourceUrlBuilder;
+use Kreait\Firebase\Util;
 use PHPUnit\Framework\TestCase;
 
 use function putenv;
@@ -23,7 +24,7 @@ final class TenantAwareAuthResourceUrlBuilderTest extends TestCase
     protected function setUp(): void
     {
         // Make sure the environment variable is not set (just in case it is set by an integration test)
-        putenv('FIREBASE_AUTH_EMULATOR_HOST');
+        Util::rmenv('FIREBASE_AUTH_EMULATOR_HOST');
 
         $this->projectId = 'my-project';
         $this->tenantId = 'my-tenant';
@@ -32,6 +33,11 @@ final class TenantAwareAuthResourceUrlBuilderTest extends TestCase
             $this->projectId,
             $this->tenantId,
         );
+    }
+
+    protected function tearDown(): void
+    {
+        Util::rmenv('FIREBASE_AUTH_EMULATOR_HOST');
     }
 
     public function testItUsesTheGivenProjectAndTenant(): void

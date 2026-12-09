@@ -19,12 +19,18 @@ final class FindVersionsTest extends TestCase
         $since = new DateTimeImmutable('2026-01-01T00:00:00Z');
         $until = new DateTimeImmutable('2026-02-01T00:00:00Z');
 
-        $built = FindVersions::all()
-            ->startingAt($since)
-            ->endingAt($until)
-            ->upToVersion(VersionNumber::fromValue(10))
-            ->withPageSize(5)
-            ->withLimit(20);
+        $all = FindVersions::all();
+        $withSince = $all->startingAt($since);
+        $withUntil = $withSince->endingAt($until);
+        $withVersion = $withUntil->upToVersion(VersionNumber::fromValue(10));
+        $withPageSize = $withVersion->withPageSize(5);
+        $built = $withPageSize->withLimit(20);
+
+        $this->assertNotSame($all, $withSince);
+        $this->assertNotSame($withSince, $withUntil);
+        $this->assertNotSame($withUntil, $withVersion);
+        $this->assertNotSame($withVersion, $withPageSize);
+        $this->assertNotSame($withPageSize, $built);
 
         $this->assertEquals($since, $built->since());
         $this->assertEquals($until, $built->until());

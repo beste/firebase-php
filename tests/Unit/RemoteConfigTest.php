@@ -82,7 +82,10 @@ final class RemoteConfigTest extends TestCase
                 'nextPageToken' => 'page2',
             ])),
             new Response(200, [], Json::encode([
-                'versions' => [Json::decode($this->templateResponse('4'), true)['version']],
+                'versions' => [
+                    Json::decode($this->templateResponse('4'), true)['version'],
+                    Json::decode($this->templateResponse('3'), true)['version'],
+                ],
             ])),
             new Response(200, [], Json::encode([
                 'versions' => [Json::decode($this->templateResponse('5'), true)['version']],

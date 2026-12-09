@@ -9,6 +9,8 @@ use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Kreait\Firebase\Auth\SignIn;
 use Kreait\Firebase\Auth\SignIn\FailedToSignIn;
@@ -19,9 +21,14 @@ use Kreait\Firebase\Auth\SignInWithEmailAndOobCode;
 use Kreait\Firebase\Auth\SignInWithEmailAndPassword;
 use Kreait\Firebase\Auth\SignInWithIdpCredentials;
 use Kreait\Firebase\Auth\SignInWithRefreshToken;
+use Kreait\Firebase\Util;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
+
+use function parse_str;
+
 use const JSON_FORCE_OBJECT;
 
 /**
@@ -31,16 +38,29 @@ final class GuzzleHandlerTest extends TestCase
 {
     private MockHandler $httpResponses;
 
+    /** @var list<RequestInterface> */
+    private array $requests = [];
+
     private SignIn $action;
 
     private GuzzleHandler $handler;
 
     protected function setUp(): void
     {
+        Util::rmenv('FIREBASE_AUTH_EMULATOR_HOST');
+
         $this->httpResponses = new MockHandler();
+        $this->requests = [];
         $this->action = SignInAnonymously::new();
 
-        $this->handler = new GuzzleHandler('my-project', new Client(['handler' => $this->httpResponses]));
+        $stack = HandlerStack::create($this->httpResponses);
+        $stack->push(Middleware::mapRequest(function (RequestInterface $request): RequestInterface {
+            $this->requests[] = $request;
+
+            return $request;
+        }));
+
+        $this->handler = new GuzzleHandler('my-project', new Client(['handler' => $stack]));
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -99,6 +119,34 @@ final class GuzzleHandlerTest extends TestCase
         $this->assertSame(3600, $result->ttl());
     }
 
+    public function testSignInActionsAreImmutable(): void
+    {
+        $anonymous = SignInAnonymously::new();
+        $this->assertNotSame($anonymous, $anonymous->withTenantId('tenant-1'));
+
+        $customToken = SignInWithCustomToken::fromValue('custom-token');
+        $this->assertNotSame($customToken, $customToken->withTenantId('tenant-1'));
+
+        $emailPassword = SignInWithEmailAndPassword::fromValues('user@example.com', 'secret');
+        $this->assertNotSame($emailPassword, $emailPassword->withTenantId('tenant-1'));
+
+        $emailOob = SignInWithEmailAndOobCode::fromValues('user@example.com', 'oob-code');
+        $this->assertNotSame($emailOob, $emailOob->withTenantId('tenant-1'));
+
+        $idp = SignInWithIdpCredentials::withAccessTokenAndOauthTokenSecret('google.com', 'at', 'sec');
+        $withLink = $idp->withLinkingIdToken('link');
+        $withNonce = $withLink->withRawNonce('nonce');
+        $withUri = $withNonce->withRequestUri('http://localhost');
+        $withTenant = $withUri->withTenantId('tenant-1');
+        $this->assertNotSame($idp, $withLink);
+        $this->assertNotSame($withLink, $withNonce);
+        $this->assertNotSame($withNonce, $withUri);
+        $this->assertNotSame($withUri, $withTenant);
+
+        $refresh = SignInWithRefreshToken::fromValue('refresh-token');
+        $this->assertNotSame($refresh, $refresh->withTenantId('tenant-1'));
+    }
+
     public function testItHandlesAllSignInActions(): void
     {
         $actions = [
@@ -120,5 +168,71 @@ final class GuzzleHandlerTest extends TestCase
             $result = $this->handler->handle($action);
             $this->assertSame('id', $result->idToken());
         }
+
+        $this->assertCount(7, $this->requests);
+
+        $this->assertStringEndsWith('/accounts:signUp', (string) $this->requests[0]->getUri());
+        $this->assertSame('application/json; charset=UTF-8', $this->requests[0]->getHeaderLine('Content-Type'));
+        // SignInAnonymously does not implement IsTenantAware, so tenantId is omitted from the request body
+        $this->assertSame(
+            ['returnSecureToken' => true, 'targetProjectId' => 'my-project'],
+            Json::decode((string) $this->requests[0]->getBody(), true),
+        );
+
+        $this->assertStringEndsWith('/accounts:signInWithCustomToken', (string) $this->requests[1]->getUri());
+        $this->assertSame(
+            ['returnSecureToken' => true, 'targetProjectId' => 'my-project', 'tenantId' => 'tenant-1', 'token' => 'custom-token'],
+            Json::decode((string) $this->requests[1]->getBody(), true),
+        );
+
+        $this->assertStringEndsWith('/accounts:signInWithPassword', (string) $this->requests[2]->getUri());
+        $this->assertSame(
+            [
+                'returnSecureToken' => true,
+                'targetProjectId' => 'my-project',
+                'tenantId' => 'tenant-1',
+                'email' => 'user@example.com',
+                'password' => 'secret',
+            ],
+            Json::decode((string) $this->requests[2]->getBody(), true),
+        );
+
+        $this->assertStringEndsWith('/accounts:signInWithEmailLink', (string) $this->requests[3]->getUri());
+        $this->assertSame(
+            [
+                'returnSecureToken' => true,
+                'targetProjectId' => 'my-project',
+                'tenantId' => 'tenant-1',
+                'email' => 'user@example.com',
+                'oobCode' => 'oob-code',
+            ],
+            Json::decode((string) $this->requests[3]->getBody(), true),
+        );
+
+        $this->assertStringEndsWith('/accounts:signInWithIdp', (string) $this->requests[4]->getUri());
+        $idpBody = Json::decode((string) $this->requests[4]->getBody(), true);
+        $this->assertTrue($idpBody['returnSecureToken']);
+        $this->assertTrue($idpBody['returnIdpCredential']);
+        $this->assertSame('my-project', $idpBody['targetProjectId']);
+        $this->assertSame('tenant-1', $idpBody['tenantId']);
+        $this->assertSame('http://localhost', $idpBody['requestUri']);
+        $this->assertSame('link', $idpBody['idToken']);
+        parse_str((string) $idpBody['postBody'], $idpPostBody);
+        $this->assertSame(
+            ['access_token' => 'at', 'providerId' => 'google.com', 'oauth_token_secret' => 'sec', 'nonce' => 'nonce'],
+            $idpPostBody,
+        );
+
+        $idpIdTokenBody = Json::decode((string) $this->requests[5]->getBody(), true);
+        $this->assertArrayNotHasKey('tenantId', $idpIdTokenBody);
+        $this->assertArrayNotHasKey('idToken', $idpIdTokenBody);
+        parse_str((string) $idpIdTokenBody['postBody'], $idpIdTokenPostBody);
+        $this->assertSame(['id_token' => 'idt', 'providerId' => 'google.com'], $idpIdTokenPostBody);
+
+        $this->assertSame('https://securetoken.googleapis.com/v1/token', (string) $this->requests[6]->getUri());
+        $this->assertSame('application/x-www-form-urlencoded', $this->requests[6]->getHeaderLine('Content-Type'));
+        $this->assertSame('application/json', $this->requests[6]->getHeaderLine('Accept'));
+        parse_str((string) $this->requests[6]->getBody(), $refreshBody);
+        $this->assertSame(['grant_type' => 'refresh_token', 'refresh_token' => 'refresh-token'], $refreshBody);
     }
 }

@@ -36,6 +36,7 @@ final class UidTest extends TestCase
     public static function validValues(): Iterator
     {
         yield 'uid' => ['uid'];
+        yield 'max length' => [str_repeat('x', 128)];
     }
 
     /**

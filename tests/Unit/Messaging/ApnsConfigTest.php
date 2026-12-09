@@ -30,9 +30,13 @@ final class ApnsConfigTest extends TestCase
             ],
         ]);
 
+        $original = ApnsConfig::new();
+        $modified = $original->withDefaultSound();
+
+        $this->assertNotSame($original, $modified);
         $this->assertJsonStringEqualsJsonString(
             Json::encode($config),
-            Json::encode(ApnsConfig::new()->withDefaultSound()),
+            Json::encode($modified),
         );
     }
 
@@ -46,9 +50,13 @@ final class ApnsConfigTest extends TestCase
             ],
         ]);
 
+        $original = ApnsConfig::new();
+        $modified = $original->withBadge(123);
+
+        $this->assertNotSame($original, $modified);
         $this->assertJsonStringEqualsJsonString(
             Json::encode($config),
-            Json::encode(ApnsConfig::new()->withBadge(123)),
+            Json::encode($modified),
         );
     }
 
@@ -68,9 +76,13 @@ final class ApnsConfigTest extends TestCase
     {
         $config = ApnsConfig::fromArray(['payload' => ['key' => 'value']]);
 
+        $original = ApnsConfig::new();
+        $modified = $original->withDataField('key', 'value');
+
+        $this->assertNotSame($original, $modified);
         $this->assertJsonStringEqualsJsonString(
             Json::encode($config),
-            Json::encode(ApnsConfig::new()->withDataField('key', 'value')),
+            Json::encode($modified),
         );
     }
 
@@ -78,9 +90,13 @@ final class ApnsConfigTest extends TestCase
     {
         $config = ApnsConfig::fromArray(['headers' => ['apns-priority' => '10']]);
 
+        $original = ApnsConfig::new();
+        $modified = $original->withImmediatePriority();
+
+        $this->assertNotSame($original, $modified);
         $this->assertJsonStringEqualsJsonString(
             Json::encode($config),
-            Json::encode(ApnsConfig::new()->withImmediatePriority()),
+            Json::encode($modified),
         );
     }
 
@@ -88,9 +104,13 @@ final class ApnsConfigTest extends TestCase
     {
         $config = ApnsConfig::fromArray(['headers' => ['apns-priority' => '5']]);
 
+        $original = ApnsConfig::new();
+        $modified = $original->withPowerConservingPriority();
+
+        $this->assertNotSame($original, $modified);
         $this->assertJsonStringEqualsJsonString(
             Json::encode($config),
-            Json::encode(ApnsConfig::new()->withPowerConservingPriority()),
+            Json::encode($modified),
         );
     }
 
@@ -98,9 +118,13 @@ final class ApnsConfigTest extends TestCase
     {
         $config = ApnsConfig::fromArray(['live_activity_token' => 'token']);
 
+        $original = ApnsConfig::new();
+        $modified = $original->withLiveActivityToken('token');
+
+        $this->assertNotSame($original, $modified);
         $this->assertJsonStringEqualsJsonString(
             Json::encode($config),
-            Json::encode(ApnsConfig::new()->withLiveActivityToken('token')),
+            Json::encode($modified),
         );
     }
 
@@ -110,9 +134,13 @@ final class ApnsConfigTest extends TestCase
             'payload' => ['aps' => ['subtitle' => 'subtitle']],
         ]);
 
+        $original = ApnsConfig::new();
+        $modified = $original->withSubtitle('subtitle');
+
+        $this->assertNotSame($original, $modified);
         $this->assertJsonStringEqualsJsonString(
             Json::encode($config),
-            Json::encode(ApnsConfig::new()->withSubtitle('subtitle')),
+            Json::encode($modified),
         );
     }
 

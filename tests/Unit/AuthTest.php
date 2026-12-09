@@ -184,8 +184,8 @@ final class AuthTest extends TestCase
         /** @var list<RequestInterface> $requests */
         $requests = [];
         $auth = $this->createRecordingAuth('tenant-1', [
-            // listUsers(2, 99) -> must clamp maxResults to 2
-            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"0"},{"localId":"u2","createdAt":"0"}]}'),
+            // listUsers(2, 99) -> must clamp batch size to 2 and stop yielding at maxResults
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"0"},{"localId":"u2","createdAt":"0"},{"localId":"u3","createdAt":"0"}]}'),
             // signInWithIdpAccessToken (with and without oauthTokenSecret)
             new Response(200, [], '{"idToken":"id1","localId":"u1"}'),
             new Response(200, [], '{"idToken":"id1b","localId":"u1"}'),

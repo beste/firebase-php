@@ -13,6 +13,7 @@ use Lcobucci\JWT\UnencryptedToken;
 use PHPUnit\Framework\TestCase;
 
 use function base64_encode;
+use function explode;
 
 /**
  * @internal
@@ -21,13 +22,22 @@ final class CustomTokenViaGoogleCredentialsTest extends TestCase
 {
     public function testItCreatesAndParsesCustomTokensWithClaimsAndTenant(): void
     {
+        $signedPayloads = [];
         $signer = $this->createStub(SignBlobInterface::class);
         $signer->method('getClientName')->willReturn('service-account@demo-project.iam.gserviceaccount.com');
-        $signer->method('signBlob')->willReturnCallback(static fn(string $data): string => base64_encode('sig-'.$data));
+        $signer->method('signBlob')->willReturnCallback(static function (string $data) use (&$signedPayloads): string {
+            $signedPayloads[] = $data;
+
+            return base64_encode('sig-'.$data);
+        });
 
         $expiresAt = new DateTimeImmutable('+30 minutes');
         $generator = new CustomTokenViaGoogleCredentials($signer, 'demo-tenant');
         $token = $generator->createCustomToken('some-uid', ['role' => 'admin'], $expiresAt);
+
+        $tokenParts = explode('.', $token->toString());
+        $this->assertCount(3, $tokenParts);
+        $this->assertSame($tokenParts[0].'.'.$tokenParts[1], $signedPayloads[0]);
 
         $parsed = (new Parser(new JoseEncoder()))->parse($token->toString());
 

@@ -79,6 +79,7 @@ final class ReferenceTest extends TestCase
         );
 
         $ref = $this->database->getReference('items');
+        $this->assertSame('/items', $ref->getUri()->getPath());
         $this->assertSame(['a', 'b'], $ref->getChildKeys());
 
         $this->expectException(OutOfRangeException::class);

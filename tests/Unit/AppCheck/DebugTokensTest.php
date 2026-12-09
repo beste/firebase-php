@@ -97,6 +97,7 @@ final class DebugTokensTest extends TestCase
 
         $request = $this->lastRequest();
         $this->assertSame('POST', $request->getMethod());
+        $this->assertSame('application/json; UTF-8', $request->getHeaderLine('Content-Type'));
         $this->assertStringEndsWith('/apps/'.self::APP_ID.'/debugTokens', $request->getUri()->getPath());
         $this->assertSame(['displayName' => 'CI', 'token' => $secret], Json::decode((string) $request->getBody(), true));
     }
@@ -168,6 +169,7 @@ final class DebugTokensTest extends TestCase
 
         $request = $this->lastRequest();
         $this->assertSame('PATCH', $request->getMethod());
+        $this->assertSame('application/json; UTF-8', $request->getHeaderLine('Content-Type'));
         $this->assertStringEndsWith('/apps/'.self::APP_ID.'/debugTokens/token-id', $request->getUri()->getPath());
         parse_str($request->getUri()->getQuery(), $query);
         $this->assertSame(['updateMask' => 'displayName'], $query);
@@ -217,22 +219,40 @@ final class DebugTokensTest extends TestCase
     #[DataProvider('invalidAppIds')]
     public function testInvalidAppIdIsRejectedBeforeRequest(string $appId): void
     {
-        try {
-            $this->appCheck->listDebugTokens($appId); // @phpstan-ignore argument.type
-            $this->fail('Expected InvalidArgumentException was not thrown.');
-        } catch (InvalidArgumentException) {
-            $this->assertSame([], $this->requests);
+        foreach ([
+            fn(): mixed => $this->appCheck->createDebugToken($appId, 'CI'), // @phpstan-ignore argument.type
+            fn(): mixed => $this->appCheck->getDebugToken($appId, 'token-id'), // @phpstan-ignore argument.type
+            fn(): mixed => $this->appCheck->listDebugTokens($appId), // @phpstan-ignore argument.type
+            fn(): mixed => $this->appCheck->updateDebugToken($appId, 'token-id', 'Renamed'), // @phpstan-ignore argument.type
+            function () use ($appId): void {
+                $this->appCheck->deleteDebugToken($appId, 'token-id'); // @phpstan-ignore argument.type
+            },
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Expected InvalidArgumentException was not thrown.');
+            } catch (InvalidArgumentException) {
+                $this->assertSame([], $this->requests);
+            }
         }
     }
 
     #[DataProvider('invalidDebugTokenIds')]
     public function testInvalidDebugTokenIdIsRejectedBeforeRequest(string $debugTokenId): void
     {
-        try {
-            $this->appCheck->deleteDebugToken(self::APP_ID, $debugTokenId); // @phpstan-ignore argument.type
-            $this->fail('Expected InvalidArgumentException was not thrown.');
-        } catch (InvalidArgumentException) {
-            $this->assertSame([], $this->requests);
+        foreach ([
+            fn(): mixed => $this->appCheck->getDebugToken(self::APP_ID, $debugTokenId), // @phpstan-ignore argument.type
+            fn(): mixed => $this->appCheck->updateDebugToken(self::APP_ID, $debugTokenId, 'Renamed'), // @phpstan-ignore argument.type
+            function () use ($debugTokenId): void {
+                $this->appCheck->deleteDebugToken(self::APP_ID, $debugTokenId); // @phpstan-ignore argument.type
+            },
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Expected InvalidArgumentException was not thrown.');
+            } catch (InvalidArgumentException) {
+                $this->assertSame([], $this->requests);
+            }
         }
     }
 
