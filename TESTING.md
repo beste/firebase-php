@@ -137,7 +137,7 @@ XDEBUG_MODE=off tools/phpunit tests/Integration/Factory/FirestoreEmulatorTest.ph
 Additional PHPUnit options can be passed through the runner, for example:
 
 ```bash
-composer test:emulator -- --filter=testSignInWithCustomToken
+composer test:emulator -- --filter=testSignInTokensAndSessionCookies
 ```
 
 The Composer command disables Xdebug. To collect coverage, invoke the runner directly with `XDEBUG_MODE=coverage`,
