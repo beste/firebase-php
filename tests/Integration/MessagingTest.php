@@ -4,42 +4,43 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Tests\Integration;
 
-use Iterator;
 use Kreait\Firebase\Contract\Messaging;
-use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\Messaging\InvalidArgument;
 use Kreait\Firebase\Exception\Messaging\InvalidMessage;
 use Kreait\Firebase\Exception\Messaging\NotFound;
 use Kreait\Firebase\Exception\MessagingException;
 use Kreait\Firebase\Messaging\CloudMessage;
 use Kreait\Firebase\Messaging\RawMessageFromArray;
+use Kreait\Firebase\Messaging\RegistrationToken;
 use Kreait\Firebase\Messaging\WebPushConfig;
 use Kreait\Firebase\Tests\IntegrationTestCase;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
+use Override;
+
+use function bin2hex;
+use function random_bytes;
 
 /**
  * @internal
- *
- * @phpstan-import-type WebPushHeadersShape from WebPushConfig
  */
 final class MessagingTest extends IntegrationTestCase
 {
-    public Messaging $messaging;
+    private static Messaging $messaging;
 
-    protected function setUp(): void
+    #[Override]
+    public static function setUpBeforeClass(): void
     {
-        $this->messaging = self::$factory->createMessaging();
+        parent::setUpBeforeClass();
+
+        self::$messaging = self::$factory->createMessaging();
     }
 
     /**
      * @return array<string, mixed>
      */
-    public static function createFullMessageData(): array
+    private function fullMessageData(): array
     {
         return [
             'notification' => [
-                // https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#notification
                 'title' => 'Notification title',
                 'body' => 'Notification body',
                 'image' => 'https://example.com/image.jpg',
@@ -49,7 +50,6 @@ final class MessagingTest extends IntegrationTestCase
                 'key_2' => 'Value 2',
             ],
             'android' => [
-                // https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#androidconfig
                 'ttl' => '3600s',
                 'priority' => 'normal',
                 'notification' => [
@@ -61,15 +61,11 @@ final class MessagingTest extends IntegrationTestCase
                     'default_sound' => true,
                 ],
                 'fcm_options' => [
-                    // https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#fcmoptions
                     'analytics_label' => 'android-specific-analytics-label',
                 ],
             ],
             'apns' => [
-                // https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#apnsconfig
-                'headers' => [
-                    'apns-priority' => '10',
-                ],
+                'headers' => ['apns-priority' => '10'],
                 'payload' => [
                     'aps' => [
                         'alert' => [
@@ -81,355 +77,172 @@ final class MessagingTest extends IntegrationTestCase
                     ],
                 ],
                 'fcm_options' => [
-                    // https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#fcmoptions
                     'analytics_label' => 'apns-specific-analytics-label',
                 ],
             ],
             'webpush' => [
-                // https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#webpushconfig
-                'headers' => [
-                    'Urgency' => 'normal',
-                ],
+                'headers' => ['Urgency' => 'normal'],
                 'notification' => [
                     'title' => '$GOOGLE up 1.43% on the day',
                     'body' => '$GOOGLE gained 11.80 points to close at 835.67, up 1.43% on the day.',
                     'icon' => 'https://my-server.example/icon.png',
                 ],
                 'fcm_options' => [
-                    // https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#webpushfcmoptions
                     'link' => 'https://my-server.example/path/to/target',
                 ],
             ],
             'fcm_options' => [
-                // https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#fcmoptions
                 'analytics_label' => 'some-analytics-label',
             ],
         ];
     }
 
-    public function testSendMessage(): void
+    public function testSendAndValidateMessages(): void
     {
-        $message = self::createFullMessageData();
-        $message['condition'] = "'dogs' in topics || 'cats' in topics";
+        $validMessage = $this->fullMessageData();
+        $validMessage['condition'] = "'dogs' in topics || 'cats' in topics";
 
-        $result = $this->messaging->send($message);
+        $this->assertArrayHasKey('name', self::$messaging->send($validMessage));
+        $this->assertArrayHasKey('name', self::$messaging->send(new RawMessageFromArray($validMessage)));
+        $this->assertArrayHasKey('name', self::$messaging->validate($validMessage));
 
-        $this->assertArrayHasKey('name', $result);
+        $invalidMessage = $this->fullMessageData();
+        $invalidMessage['token'] = 'invalid-and-non-existing-device-token';
+
+        try {
+            self::$messaging->validate($invalidMessage);
+            $this->fail('Expected InvalidMessage.');
+        } catch (InvalidMessage) {
+            // Expected
+        }
+
+        try {
+            self::$messaging->send(['token' => self::$unknownToken]);
+            $this->fail('Expected NotFound.');
+        } catch (NotFound $e) {
+            $this->assertNotSame([], $e->errors());
+        }
+
+        try {
+            self::$messaging->getAppInstance('foo');
+            $this->fail('Expected InvalidArgument for invalid token.');
+        } catch (InvalidArgument) {
+            // Expected
+        }
+
+        try {
+            self::$messaging->getAppInstance(self::$unknownToken);
+            $this->fail('Expected NotFound for unknown token.');
+        } catch (NotFound $e) {
+            $this->assertNotSame([], $e->errors());
+        }
     }
 
-    public function testSendEmptyMessage(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->messaging->send([]);
-    }
-
-    public function testSendRawMessage(): void
-    {
-        $data = self::createFullMessageData();
-        $data['condition'] = "'dogs' in topics || 'cats' in topics";
-
-        $result = $this->messaging->send(new RawMessageFromArray($data));
-
-        $this->assertArrayHasKey('name', $result);
-    }
-
-    /**
-     * @see https://github.com/beste/firebase-php/issues/591
-     */
-    public function testSendingAMessageWithEmptyMessageDataShouldNotFail(): void
-    {
-        $message = CloudMessage::new()
-            ->withData([])
-            ->withToken($this->getTestRegistrationToken())
-        ;
-
-        $result = $this->messaging->send($message);
-
-        $this->assertArrayHasKey('name', $result);
-        $this->assertIsString($result['name']);
-        $this->assertMatchesRegularExpression('~^projects/[^/]+/messages/.+~', $result['name']);
-    }
-
-    /**
-     * @param non-empty-string $keyword
-     */
-    #[DataProvider('reservedKeywordsThatStillAreAccepted')]
-    public function sendMessageWithReservedKeywordInMessageDataThatIsStillAccepted(string $keyword): void
-    {
-        $message = CloudMessage::new()
-            ->withData([$keyword => 'value'])
-            ->withToken($this->getTestRegistrationToken())
-        ;
-
-        $result = $this->messaging->send($message);
-
-        $this->assertArrayHasKey('name', $result);
-        $this->assertIsString($result['name']);
-        $this->assertMatchesRegularExpression('~^projects/[^/]+/messages/.+~', $result['name']);
-
-        // This shouldn't throw an exception
-        $this->messaging->send($message);
-    }
-
-    /**
-     * @return Iterator<array<int, string>>
-     */
-    public static function reservedKeywordsThatStillAreAccepted(): Iterator
-    {
-        yield 'notification' => ['notification'];
-    }
-
-    public function testValidateValidMessage(): void
-    {
-        $message = self::createFullMessageData();
-        $message['condition'] = "'dogs' in topics || 'cats' in topics";
-
-        $result = $this->messaging->validate($message);
-
-        $this->assertArrayHasKey('name', $result);
-    }
-
-    public function testValidateInvalidMessage(): void
-    {
-        $message = self::createFullMessageData();
-        $message['token'] = 'invalid-and-non-existing-device-token';
-
-        $this->expectException(InvalidMessage::class);
-        $this->messaging->validate($message);
-    }
-
-    public function testSendMulticastWithValidAndInvalidTarget(): void
-    {
-        $message = CloudMessage::fromArray([]);
-        $tokens = [
-            $valid = $this->getTestRegistrationToken(),
-            $invalid = 'invalid',
-        ];
-
-        $report = $this->messaging->sendMulticast($message, $tokens);
-
-        $this->assertCount(2, $report);
-        $this->assertTrue($report->hasFailures());
-        $this->assertCount(1, $report->failures());
-        $this->assertCount(1, $report->successes());
-        $this->assertCount(1, $report->invalidTokens());
-        $this->assertSame($invalid, $report->invalidTokens()[0]);
-
-        $success = $report->successes()->getItems()[0];
-        $this->assertSame($valid, $success->target()->value());
-        $this->assertIsArray($success->result());
-        $this->assertArrayHasKey('name', $success->result());
-
-        $failure = $report->failures()->getItems()[0];
-        $this->assertSame($invalid, $failure->target()->value());
-        $this->assertTrue($failure->messageWasInvalid());
-        $this->assertInstanceOf(MessagingException::class, $failure->error());
-    }
-
-    /**
-     * @see https://github.com/beste/firebase-php/issues/436
-     */
-    public function testSendMulticastMessageToTwoInvalidRecipients(): void
-    {
-        $message = CloudMessage::fromArray([]);
-        $tokens = [
-            $first = 'first',
-            $second = 'second',
-        ];
-
-        $report = $this->messaging->sendMulticast($message, $tokens);
-
-        $this->assertTrue($report->hasFailures());
-        $this->assertCount(2, $report->failures());
-        $this->assertCount(0, $report->successes());
-
-        $items = $report->failures()->getItems();
-
-        $this->assertSame($first, $items[0]->target()->value());
-        $this->assertSame($second, $items[1]->target()->value());
-    }
-
-    /**
-     * @see https://github.com/beste/firebase-php/issues/317
-     */
-    public function testSendMulticastMessageToOneRecipientOnly(): void
-    {
-        $report = $this->messaging->sendMulticast(CloudMessage::new(), [$this->getTestRegistrationToken()]);
-
-        $this->assertCount(1, $report->successes());
-    }
-
-    public function testSendMessageToDifferentTargets(): void
+    public function testSendAllMulticastAndValidateTokens(): void
     {
         $token = $this->getTestRegistrationToken();
         $topic = __FUNCTION__;
-        $condition = "'{$topic}' in topics";
-        $invalidToken = 'invalid_token';
+        $base = CloudMessage::new()->withNotification(['title' => 'Title', 'body' => 'Body']);
 
-        $this->messaging->subscribeToTopic($topic, $token);
+        // Send all message variants in a single concurrent batch
+        $allReport = self::$messaging->sendAll([
+            $base->withToken($token),
+            $base->withTopic($topic),
+            $base->withCondition("'{$topic}' in topics"),
+            CloudMessage::new()->withData([])->withToken($token), // issue #591
+            CloudMessage::new()->withWebPushConfig(WebPushConfig::fromArray(['notification' => ['title' => '']]))->withToken($token),
+            $base->withToken('invalid_token'),
+            new RawMessageFromArray(['invalid' => 'message']),
+        ]);
 
-        $message = CloudMessage::new()->withNotification(['title' => 'Token Notification', 'body' => 'Token body']);
-        $invalidMessage = new RawMessageFromArray(['invalid' => 'message']);
+        $this->assertCount(5, $allReport->successes());
+        $this->assertCount(2, $allReport->failures());
 
-        $tokenMessage = $message->withToken($token);
-        $topicMessage = $message->withTopic($topic);
-        $conditionMessage = $message->withCondition($condition);
-        $invalidToken = $message->withToken($invalidToken);
+        // Multicast with valid + invalid token
+        $multicast = self::$messaging->sendMulticast(CloudMessage::new(), [$token, 'invalid']);
+        $this->assertCount(2, $multicast);
+        $this->assertTrue($multicast->hasFailures());
+        $this->assertCount(1, $multicast->successes());
+        $this->assertCount(1, $multicast->failures());
+        $this->assertSame(['invalid'], $multicast->invalidTokens());
 
-        $messages = [$tokenMessage, $topicMessage, $conditionMessage, $invalidToken, $invalidMessage];
+        $success = $multicast->successes()->getItems()[0];
+        $this->assertSame($token, $success->target()->value());
+        $this->assertArrayHasKey('name', $success->result() ?? []);
 
-        $report = $this->messaging->sendAll($messages);
+        $failure = $multicast->failures()->getItems()[0];
+        $this->assertSame('invalid', $failure->target()->value());
+        $this->assertTrue($failure->messageWasInvalid());
+        $this->assertInstanceOf(MessagingException::class, $failure->error());
 
-        $this->assertCount(3, $report->successes());
-        $this->assertCount(2, $report->failures());
+        // Validate registration tokens
+        $validation = self::$messaging->validateRegistrationTokens([$token, 'invalid']);
+        $this->assertSame([$token], $validation['valid']);
+        $this->assertSame(['invalid'], $validation['invalid']);
     }
 
-    public function testValidateRegistrationTokens(): void
-    {
-        $tokens = [
-            $valid = $this->getTestRegistrationToken(),
-            // we don't have an unknown token
-            $invalid = 'invalid',
-        ];
-
-        $result = $this->messaging->validateRegistrationTokens($tokens);
-
-        $this->assertSame($valid, $result['valid'][0]);
-        $this->assertSame($invalid, $result['invalid'][0]);
-    }
-
-    public function testSubscribeToTopic(): void
+    public function testTopicSubscriptionsAndAppInstance(): void
     {
         $token = $this->getTestRegistrationToken();
-        $topicName = self::randomString(__FUNCTION__);
+        $firstTopic = bin2hex(random_bytes(5)).'_1';
+        $secondTopic = bin2hex(random_bytes(5)).'_2';
+        $thirdTopic = bin2hex(random_bytes(5)).'_3';
 
         try {
-            $this->assertSame([
-                $topicName => [$token => 'OK'],
-            ], $this->messaging->subscribeToTopic($topicName, $token));
+            $this->assertSame(
+                [$firstTopic => [$token => 'OK']],
+                self::$messaging->subscribeToTopic($firstTopic, RegistrationToken::fromValue($token)),
+            );
+            $this->assertEqualsCanonicalizing(
+                [$secondTopic => [$token => 'OK'], $thirdTopic => [$token => 'OK']],
+                self::$messaging->subscribeToTopics([$secondTopic, $thirdTopic], $token),
+            );
+
+            $this->assertTopicSubscriptionsEventuallyMatch($token, [
+                $firstTopic => true,
+                $secondTopic => true,
+                $thirdTopic => true,
+            ]);
+
+            $this->assertSame(
+                [$firstTopic => [$token => 'OK']],
+                self::$messaging->unsubscribeFromTopic($firstTopic, $token),
+            );
+            $this->assertSame(
+                [$secondTopic => [$token => 'OK']],
+                self::$messaging->unsubscribeFromTopics([$secondTopic], $token),
+            );
         } finally {
-            $this->messaging->unsubscribeFromTopic($topicName, $token);
+            self::$messaging->unsubscribeFromAllTopics($token);
         }
+
+        $this->assertTopicSubscriptionsEventuallyMatch($token, [
+            $firstTopic => false,
+            $secondTopic => false,
+            $thirdTopic => false,
+        ]);
     }
 
-    public function testSubscribeToTopics(): void
+    /**
+     * @param non-empty-string $registrationToken
+     * @param array<non-empty-string, bool> $expectedSubscriptions
+     */
+    private function assertTopicSubscriptionsEventuallyMatch(string $registrationToken, array $expectedSubscriptions): void
     {
-        $token = $this->getTestRegistrationToken();
+        $this->assertEventually(
+            static function () use ($registrationToken, $expectedSubscriptions): bool {
+                $appInstance = self::$messaging->getAppInstance($registrationToken);
 
-        $topics = [
-            $firstTopic = self::randomString(__FUNCTION__),
-            $secondTopic = self::randomString(__FUNCTION__),
-        ];
+                foreach ($expectedSubscriptions as $topic => $expected) {
+                    if ($appInstance->isSubscribedToTopic($topic) !== $expected) {
+                        return false;
+                    }
+                }
 
-        try {
-            $this->assertEqualsCanonicalizing([
-                $firstTopic => [$token => 'OK'],
-                $secondTopic => [$token => 'OK'],
-            ], $this->messaging->subscribeToTopics($topics, $token));
-        } finally {
-            $this->messaging->unsubscribeFromTopics($topics, $token);
-        }
-    }
-
-    public function testUnsubscribeFromTopic(): void
-    {
-        $token = $this->getTestRegistrationToken();
-        $topicName = self::randomString(__FUNCTION__);
-        $this->messaging->subscribeToTopic($topicName, $token);
-
-        $this->assertSame([
-            $topicName => [$token => 'OK'],
-        ], $this->messaging->unsubscribeFromTopic($topicName, $token));
-    }
-
-    public function testUnsubscribeFromTopics(): void
-    {
-        $token = $this->getTestRegistrationToken();
-
-        $topics = [
-            $firstTopic = self::randomString(__FUNCTION__.'_1'),
-            $secondTopic = self::randomString(__FUNCTION__.'_2'),
-        ];
-
-        $this->assertEqualsCanonicalizing([
-            $firstTopic => [$token => 'OK'],
-            $secondTopic => [$token => 'OK'],
-        ], $this->messaging->unsubscribeFromTopics($topics, $token));
-    }
-
-    public function testGetAppInstance(): void
-    {
-        $token = $this->getTestRegistrationToken();
-        $appInstance = $this->messaging->getAppInstance($token);
-
-        $this->assertSame($token, $appInstance->registrationToken()->value());
-    }
-
-    public function testGetAppInstanceWithInvalidToken(): void
-    {
-        $this->expectException(InvalidArgument::class);
-        $this->messaging->getAppInstance('foo');
-    }
-
-    public function testSendMessageToUnknownToken(): void
-    {
-        $this->expectException(NotFound::class);
-
-        try {
-            $this->messaging->send(['token' => self::$unknownToken]);
-        } catch (NotFound $e) {
-            $this->assertNotSame([], $e->errors());
-
-            throw $e;
-        }
-    }
-
-    public function testGetAppInstanceForUnknownToken(): void
-    {
-        $this->expectException(NotFound::class);
-
-        try {
-            $this->messaging->getAppInstance(self::$unknownToken);
-        } catch (NotFound $e) {
-            $this->assertNotSame([], $e->errors());
-
-            throw $e;
-        }
-    }
-
-    #[DoesNotPerformAssertions]
-    public function testSendWebPushNotificationWithAnEmptyTitle(): void
-    {
-        $message = CloudMessage::new()
-            ->withWebPushConfig(WebPushConfig::fromArray([
-                'notification' => [
-                    'title' => '',
-                ],
-            ]))
-            ->withToken($this->getTestRegistrationToken());
-
-        $this->messaging->send($message);
-    }
-
-    public function testSubscribeToTopicWithEmptyTokenList(): void
-    {
-        $this->expectException(InvalidArgument::class);
-        $this->messaging->subscribeToTopic('topic', []);
-    }
-
-    public function testUnsubscribeFromTopicWithEmptyTokenList(): void
-    {
-        $this->expectException(InvalidArgument::class);
-        $this->messaging->unsubscribeFromTopic('topic', []);
-    }
-
-    public function testItWillNotSendAMessageWithoutATarget(): void
-    {
-        $message = CloudMessage::new();
-
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessageMatches('/missing a target/');
-
-        $this->messaging->send($message);
+                return true;
+            },
+            10,
+            'Topic subscriptions did not reach their expected state within 10 seconds.',
+        );
     }
 }

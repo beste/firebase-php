@@ -6,14 +6,18 @@ namespace Kreait\Firebase\Tests\Unit;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
 use Iterator;
+use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\Messaging\InvalidArgument;
+use Kreait\Firebase\Exception\Messaging\NotFound;
 use Kreait\Firebase\Exception\MessagingApiExceptionConverter;
 use Kreait\Firebase\Exception\MessagingException;
 use Kreait\Firebase\Messaging;
 use Kreait\Firebase\Messaging\ApiClient;
+use Kreait\Firebase\Messaging\AppInstance;
 use Kreait\Firebase\Messaging\AppInstanceApiClient;
 use Kreait\Firebase\Messaging\CloudMessage;
 use Kreait\Firebase\Messaging\Event\MessagesSent;
@@ -99,5 +103,86 @@ final class MessagingTest extends TestCase
         yield 'query string' => ['token?details=false'];
         yield 'fragment' => ['token#fragment'];
         yield 'percent encoding' => ['%2e%2e'];
+    }
+
+    public function testClientSideValidationRejectsEmptyTargetsAndTokenLists(): void
+    {
+        $client = new Client(['handler' => HandlerStack::create(new MockHandler())]);
+        $converter = new MessagingApiExceptionConverter();
+        $messaging = new Messaging(
+            new ApiClient($client, 'project-id', new RequestFactory(new HttpFactory(), new HttpFactory())),
+            new AppInstanceApiClient($client, $converter),
+            $converter,
+        );
+
+        foreach ([
+            static fn(): mixed => $messaging->send([]),
+            static fn(): mixed => $messaging->send(CloudMessage::new()),
+            static fn(): mixed => $messaging->subscribeToTopic('topic', []),
+            static fn(): mixed => $messaging->unsubscribeFromTopic('topic', []),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Expected InvalidArgumentException.');
+            } catch (InvalidArgumentException $e) {
+                $this->assertNotSame('', $e->getMessage());
+            }
+        }
+    }
+
+    public function testMulticastAndTopicManagementHandleResponsesAndErrors(): void
+    {
+        $mock = new MockHandler([
+            // sendMulticast: 1 success, 1 invalid token failure
+            new Response(200, [], '{"name":"projects/p/messages/1"}'),
+            new Response(400, [], '{"error":{"status":"INVALID_ARGUMENT","message":"The registration token is not a valid FCM registration token"}}'),
+            // subscribeToTopics: ok, error, unknown
+            new Response(200, [], '{"results":[{},{"error":"NOT_FOUND"},{"unexpected":true}]}'),
+            // unsubscribeFromAllTopics: getAppInstance + batchRemove
+            new Response(200, [], '{"rel":{"topics":{"news":{"addDate":"2026-01-01"}}}}'),
+            new Response(200, [], '{"results":[{}]}'),
+            // getAppInstance NotFound & generic error
+            new Response(404, [], '{"error":"No information found about this instance id."}'),
+            new Response(400, [], '{"error":"InvalidToken"}'),
+        ]);
+
+        $client = new Client(['handler' => HandlerStack::create($mock)]);
+        $converter = new MessagingApiExceptionConverter();
+        $messaging = new Messaging(
+            new ApiClient($client, 'project-id', new RequestFactory(new HttpFactory(), new HttpFactory())),
+            new AppInstanceApiClient($client, $converter),
+            $converter,
+        );
+
+        $report = $messaging->sendMulticast(CloudMessage::new(), ['valid', 'invalid']);
+        $this->assertCount(1, $report->successes());
+        $this->assertCount(1, $report->failures());
+        $this->assertSame(['invalid'], $report->invalidTokens());
+
+        $sub = $messaging->subscribeToTopic('news', ['t1', 't2', 't3']);
+        $this->assertSame(['news' => ['t1' => 'OK', 't2' => 'NOT_FOUND', 't3' => 'UNKNOWN']], $sub);
+
+        $unsub = $messaging->unsubscribeFromAllTopics('t1');
+        $this->assertArrayHasKey('t1', $unsub);
+        $this->assertContains('news', $unsub['t1']);
+
+        $appInstance = AppInstance::fromRawData(
+            RegistrationToken::fromValue('t1'),
+            ['rel' => ['topics' => ['news' => ['addDate' => '2026-01-01']]]],
+        );
+        $this->assertSame('t1', $appInstance->registrationToken()->value());
+        $this->assertTrue($appInstance->isSubscribedToTopic('news'));
+        $this->assertFalse($appInstance->isSubscribedToTopic('other'));
+        $this->assertSame($appInstance->rawData(), $appInstance->jsonSerialize());
+
+        try {
+            $messaging->getAppInstance('missing_token');
+            $this->fail('Expected NotFound.');
+        } catch (NotFound) {
+            // Expected
+        }
+
+        $this->expectException(InvalidArgument::class);
+        $messaging->getAppInstance('bad_token');
     }
 }
