@@ -10,5 +10,6 @@
 /.php-cs-fixer.cache
 /.phpunit.cache
 /composer.lock
+/infection.json5
 /phpstan.neon
 /phpunit.xml

@@ -1,0 +1,32 @@
+{
+    "$schema": "https://raw.githubusercontent.com/infection/infection/0.35.15/resources/schema.json",
+    "source": {
+        "directories": [
+            "src"
+        ]
+    },
+    "tmpDir": "build/infection",
+    "phpUnit": {
+        "configDir": ".",
+        "customPath": "tools/phpunit"
+    },
+    "staticAnalysisTool": "phpstan",
+    "phpStan": {
+        "configDir": ".",
+        "customPath": "tools/.phpstan/vendor/bin/phpstan"
+    },
+    "testFrameworkExtraArgs": "--testsuite=unit",
+    "logs": {
+        "text": "build/infection/infection.log",
+        "html": "build/infection/infection.html",
+        "summary": "build/infection/summary.log"
+    },
+    "mutators": {
+        "@default": true,
+        // Equivalent on ASCII Firebase protocol constants and keys
+        "MBString": false,
+        // Public and protected API visibility is already enforced by Roave BC Check
+        "ProtectedVisibility": false,
+        "PublicVisibility": false
+    }
+}

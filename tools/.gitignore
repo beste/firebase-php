@@ -1,5 +1,6 @@
 /.phpunit.result.cache
 /composer-normalize
+/infection
 /php-cs-fixer
 /phpstan
 /phpunit

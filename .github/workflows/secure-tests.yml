@@ -93,6 +93,7 @@ jobs:
         with:
           path: |
             tools/composer-normalize
+            tools/infection
             tools/php-cs-fixer
             tools/phpunit
           key: ${{ runner.os }}-phive-tools-${{ hashFiles('.phive/phars.xml') }}
