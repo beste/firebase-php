@@ -223,9 +223,15 @@ final class FactoryTest extends TestCase
             // Expected
         }
 
-        $this->expectException(InvalidArgumentException::class);
-        (new Factory())
-            ->withServiceAccount([...self::$serviceAccount, 'project_id' => 'INVALID_ID!'])
-            ->createAuth();
+        foreach (['INVALID_ID!', 'INVALID/valid-id', 'valid-id/INVALID'] as $invalidProjectId) {
+            try {
+                (new Factory())
+                    ->withServiceAccount([...self::$serviceAccount, 'project_id' => $invalidProjectId])
+                    ->createAuth();
+                $this->fail('Expected InvalidArgumentException for project ID: '.$invalidProjectId);
+            } catch (InvalidArgumentException $e) {
+                $this->assertStringContainsString($invalidProjectId, $e->getMessage());
+            }
+        }
     }
 }

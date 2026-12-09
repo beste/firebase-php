@@ -36,8 +36,13 @@ final class CloudMessageTest extends TestCase
 
     public function testWithChangedFcmOptions(): void
     {
-        $options = FcmOptions::create()->withAnalyticsLabel($label = 'my-label');
-        $message = CloudMessage::new()->withFcmOptions($options);
+        $originalOptions = FcmOptions::create();
+        $options = $originalOptions->withAnalyticsLabel($label = 'my-label');
+        $originalMessage = CloudMessage::new();
+        $message = $originalMessage->withFcmOptions($options);
+
+        $this->assertNotSame($originalOptions, $options);
+        $this->assertNotSame($originalMessage, $message);
 
         $messageData = Json::decode(Json::encode($message), true);
 
@@ -73,15 +78,22 @@ final class CloudMessageTest extends TestCase
             ],
         ];
 
+        $original = CloudMessage::new();
+        $withSounds = $original->withDefaultSounds();
+
+        $this->assertNotSame($original, $withSounds);
         $this->assertJsonStringEqualsJsonString(
             Json::encode($expected),
-            Json::encode(CloudMessage::new()->withDefaultSounds()->jsonSerialize()),
+            Json::encode($withSounds->jsonSerialize()),
         );
     }
 
     public function testWithLowestPossiblePriority(): void
     {
-        $message = CloudMessage::new()->withLowestPossiblePriority();
+        $original = CloudMessage::new();
+        $message = $original->withLowestPossiblePriority();
+
+        $this->assertNotSame($original, $message);
 
         $payload = Json::decode(Json::encode($message), true);
 
@@ -102,7 +114,10 @@ final class CloudMessageTest extends TestCase
 
     public function testWithHighestPossiblePriority(): void
     {
-        $message = CloudMessage::new()->withHighestPossiblePriority();
+        $original = CloudMessage::new();
+        $message = $original->withHighestPossiblePriority();
+
+        $this->assertNotSame($original, $message);
 
         $payload = Json::decode(Json::encode($message), true);
 
@@ -128,7 +143,9 @@ final class CloudMessageTest extends TestCase
     {
         $data = ['key' => 'value'];
 
-        $fromObject = CloudMessage::new()->withData(MessageData::fromArray($data));
+        $original = CloudMessage::new();
+        $fromObject = $original->withData(MessageData::fromArray($data));
+        $this->assertNotSame($original, $fromObject);
         $serializedFromObject = Json::decode(Json::encode($fromObject), true);
 
         $this->assertArrayHasKey('data', $serializedFromObject);

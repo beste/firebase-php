@@ -81,6 +81,7 @@ final class DTTest extends TestCase
     public static function invalidValues(): Iterator
     {
         yield 'string' => ['foo'];
+        yield 'microtime with trailing junk' => ['0.123456 1234567890abc'];
         yield 'object' => [new stdClass()];
     }
 }

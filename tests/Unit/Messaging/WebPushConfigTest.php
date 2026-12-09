@@ -32,17 +32,23 @@ final class WebPushConfigTest extends TestCase
 
     public function testItCanHaveAPriority(): void
     {
-        $config = WebPushConfig::new()->withVeryLowUrgency();
-        $this->assertSame('very-low', $config->jsonSerialize()['headers']['Urgency'] ?? null);
+        $original = WebPushConfig::new();
 
-        $config = WebPushConfig::new()->withLowUrgency();
-        $this->assertSame('low', $config->jsonSerialize()['headers']['Urgency'] ?? null);
+        $veryLow = $original->withVeryLowUrgency();
+        $this->assertNotSame($original, $veryLow);
+        $this->assertSame('very-low', $veryLow->jsonSerialize()['headers']['Urgency'] ?? null);
 
-        $config = WebPushConfig::new()->withNormalUrgency();
-        $this->assertSame('normal', $config->jsonSerialize()['headers']['Urgency'] ?? null);
+        $low = $original->withLowUrgency();
+        $this->assertNotSame($original, $low);
+        $this->assertSame('low', $low->jsonSerialize()['headers']['Urgency'] ?? null);
 
-        $config = WebPushConfig::new()->withHighUrgency();
-        $this->assertSame('high', $config->jsonSerialize()['headers']['Urgency'] ?? null);
+        $normal = $original->withNormalUrgency();
+        $this->assertNotSame($original, $normal);
+        $this->assertSame('normal', $normal->jsonSerialize()['headers']['Urgency'] ?? null);
+
+        $high = $original->withHighUrgency();
+        $this->assertNotSame($original, $high);
+        $this->assertSame('high', $high->jsonSerialize()['headers']['Urgency'] ?? null);
     }
 
     /**
@@ -104,6 +110,7 @@ final class WebPushConfigTest extends TestCase
         yield 'negative string ttl' => [['TTL' => '-1']];
         yield 'zero int ttl' => [['TTL' => 0]];
         yield 'zero string ttl' => [['TTL' => '0']];
+        yield 'trailing junk ttl' => [['TTL' => '1abc']];
         yield 'unsupported urgency' => [['Urgency' => 'unsupported']];
     }
 }

@@ -7,6 +7,7 @@ namespace Kreait\Firebase\Tests\Unit\Database;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\Uri;
 use Kreait\Firebase\Database\ApiClient;
@@ -17,6 +18,7 @@ use Kreait\Firebase\Exception\Database\UnsupportedQuery;
 use Kreait\Firebase\Exception\DatabaseApiExceptionConverter;
 use Kreait\Firebase\Http\ErrorResponseParser;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
 
 use function parse_str;
 
@@ -27,13 +29,25 @@ final class QueryTest extends TestCase
 {
     private MockHandler $mock;
 
+    /** @var list<RequestInterface> */
+    private array $requests = [];
+
     private Reference $ref;
 
     protected function setUp(): void
     {
         $this->mock = new MockHandler();
+        $this->requests = [];
+
+        $stack = HandlerStack::create($this->mock);
+        $stack->push(Middleware::mapRequest(function (RequestInterface $request): RequestInterface {
+            $this->requests[] = $request;
+
+            return $request;
+        }));
+
         $apiClient = new ApiClient(
-            new Client(['handler' => HandlerStack::create($this->mock)]),
+            new Client(['handler' => $stack]),
             UrlBuilder::create('https://project.firebaseio.com'),
             new DatabaseApiExceptionConverter(new ErrorResponseParser()),
         );
@@ -69,6 +83,10 @@ final class QueryTest extends TestCase
             'shallow' => 'true',
         ], $params);
         $this->assertSame(['a' => 2, 'b' => 1], $query->getValue());
+        $this->assertCount(1, $this->requests);
+        $this->assertSame('/items', $this->requests[0]->getUri()->getPath());
+        parse_str($this->requests[0]->getUri()->getQuery(), $sentParams);
+        $this->assertSame($params, $sentParams);
     }
 
     public function testOnlyOneSorterIsAllowed(): void

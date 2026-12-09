@@ -25,6 +25,11 @@ final class AuthResourceUrlBuilderTest extends TestCase
         $this->builder = AuthResourceUrlBuilder::create();
     }
 
+    protected function tearDown(): void
+    {
+        Util::rmenv('FIREBASE_AUTH_EMULATOR_HOST');
+    }
+
     public function testItUsesAnEmulatorHostIfProvidedByEnvironmentVariable(): void
     {
         putenv('FIREBASE_AUTH_EMULATOR_HOST=localhost:1234');

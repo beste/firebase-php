@@ -115,7 +115,7 @@ final class MessagingApiExceptionConverterTest extends TestCase
         $response = new Response(403, [], Json::encode([
             'error' => [
                 'code' => 403,
-                'message' => 'SenderId mismatch',
+                'message' => 'The caller does not have permission',
                 'status' => 'PERMISSION_DENIED',
                 'details' => [
                     [

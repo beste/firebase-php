@@ -44,9 +44,10 @@ final class SetApnsPushTypeIfNeededTest extends TestCase
     {
         $message = CloudMessage::fromArray($given = ['topic' => 'test']);
 
-        $processed = Json::decode(Json::encode(($this->processor)($message)), true);
+        $result = ($this->processor)($message);
 
-        $this->assertSame($given, $processed);
+        $this->assertSame($message, $result);
+        $this->assertSame($given, Json::decode(Json::encode($result), true));
     }
 
     /**

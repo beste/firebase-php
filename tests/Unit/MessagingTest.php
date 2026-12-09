@@ -7,6 +7,7 @@ namespace Kreait\Firebase\Tests\Unit;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
 use Iterator;
@@ -26,6 +27,7 @@ use Kreait\Firebase\Messaging\RequestFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Http\Message\RequestInterface;
 
 /**
  * @internal
@@ -83,12 +85,24 @@ final class MessagingTest extends TestCase
     #[DataProvider('invalidRegistrationTokens')]
     public function testGetAppInstanceAsyncRejectsInvalidRegistrationTokenWithoutRequest(string $token): void
     {
-        $client = new Client(['handler' => new MockHandler()]);
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $stack = HandlerStack::create(new MockHandler());
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+
+        $client = new Client(['handler' => $stack]);
         $apiClient = new AppInstanceApiClient($client, new MessagingApiExceptionConverter());
 
-        $this->expectException(MessagingException::class);
-
-        $apiClient->getAppInstanceAsync(RegistrationToken::fromValue($token))->wait(); // @phpstan-ignore argument.type
+        try {
+            $apiClient->getAppInstanceAsync(RegistrationToken::fromValue($token))->wait(); // @phpstan-ignore argument.type
+            $this->fail('Expected MessagingException.');
+        } catch (MessagingException) {
+            $this->assertSame([], $requests);
+        }
     }
 
     /**
@@ -103,6 +117,8 @@ final class MessagingTest extends TestCase
         yield 'query string' => ['token?details=false'];
         yield 'fragment' => ['token#fragment'];
         yield 'percent encoding' => ['%2e%2e'];
+        yield 'leading invalid character' => ['!valid-token'];
+        yield 'trailing invalid character' => ['valid-token!'];
     }
 
     public function testClientSideValidationRejectsEmptyTargetsAndTokenLists(): void
