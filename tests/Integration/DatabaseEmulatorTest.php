@@ -8,6 +8,7 @@ use Iterator;
 use Kreait\Firebase\Database\RuleSet;
 use Kreait\Firebase\Factory;
 use Kreait\Firebase\Util;
+use Override;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -27,13 +28,19 @@ final class DatabaseEmulatorTest extends TestCase
 {
     private Factory $factory;
 
+    #[Override]
+    public static function setUpBeforeClass(): void
+    {
+        parent::setUpBeforeClass();
+
+        if (in_array(Util::rtdbEmulatorHost(), ['0', null], true)) {
+            self::markTestSkipped('The Database emulator must be running');
+        }
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
-
-        if (in_array(Util::rtdbEmulatorHost(), ['0', null], true)) {
-            $this->markTestSkipped('The Database emulator must be running');
-        }
 
         $this->factory = (new Factory())
             ->withProjectId('demo-firebase-php')

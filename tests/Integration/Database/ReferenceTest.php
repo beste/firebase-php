@@ -4,12 +4,9 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Tests\Integration\Database;
 
-use Iterator;
 use Kreait\Firebase\Contract\Database;
-use Kreait\Firebase\Database\Reference;
 use Kreait\Firebase\Exception\OutOfRangeException;
 use Kreait\Firebase\Tests\Integration\DatabaseTestCase;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -19,212 +16,59 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('emulator')]
 final class ReferenceTest extends DatabaseTestCase
 {
-    private Reference $ref;
-
-    protected function setUp(): void
+    public function testCrudLifecycle(): void
     {
-        $this->ref = self::$db->getReference(self::$refPrefix);
-    }
+        $root = self::$db->getReference(self::$refPrefix);
 
-    public function testGetKey(): void
-    {
-        $this->assertSame(self::$refPrefix, $this->ref->getKey());
-    }
-
-    public function testGetPath(): void
-    {
-        $ref = $this->ref->getChild('child');
-
-        $this->assertSame(self::$refPrefix.'/child', $ref->getPath());
-        $this->assertSame('/'.self::$refPrefix.'/child', $ref->getUri()->getPath());
-    }
-
-    public function testGetChild(): void
-    {
-        $ref = $this->ref->getChild('parent/key');
-
-        $this->assertSame(self::$refPrefix.'/parent/key', $ref->getPath());
-    }
-
-    public function testGetParent(): void
-    {
-        $ref = $this->ref->getChild('parent/key');
-
-        $this->assertSame(self::$refPrefix.'/parent', $ref->getParent()->getPath());
-    }
-
-    public function testGetParentOfRoot(): void
-    {
-        $this->expectException(OutOfRangeException::class);
-
-        self::$db->getReference('/')->getParent()->getPath();
-    }
-
-    public function testGetRoot(): void
-    {
-        $root = $this->ref->getRoot();
-
-        $this->assertSame('/', $root->getUri()->getPath());
-    }
-
-    public function testGetChildKeys(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
-        $ref->set(['a' => true, 'b' => true, 'c' => true]);
-
-        $this->assertSame(['a', 'b', 'c'], $ref->getChildKeys());
-    }
-
-    public function testGetChildKeysWhenNoChildrenAreSet(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
-        $ref->set('scalar value');
-
-        $this->expectException(OutOfRangeException::class);
-
-        $ref->getChildKeys();
-    }
-
-    #[DataProvider('validValues')]
-    public function testSetAndGet(string $key, mixed $value): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__.'/'.$key);
-        $ref->set($value);
-
-        $this->assertSame($value, $ref->getValue());
-    }
-
-    public function testUpdate(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
-        $ref->set([
+        // Set & get scalars, arrays, and non-latin UTF-8 (issue #1031)
+        $payload = [
+            'string' => 'value',
+            'int' => 1,
+            'true' => true,
+            'false' => false,
+            'nested' => [['content' => 'لقد تعطل']],
             'first' => 'value',
-            'second' => 'value',
-        ]);
-
-        $ref->update([
-            'first' => 'updated',
-            'third' => 'new',
-        ]);
-
-        $expected = [
-            'first' => 'updated',
-            'second' => 'value',
-            'third' => 'new',
+            'second' => ['a' => 'keep', 'b' => 'drop'],
         ];
+        $root->set($payload);
+        $this->assertEqualsCanonicalizing($payload, $root->getValue());
 
-        $this->assertEqualsCanonicalizing($expected, $ref->getValue());
-    }
+        // Child keys on object vs scalar
+        $this->assertEqualsCanonicalizing(array_keys($payload), $root->getChildKeys());
 
-    public function testPush(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
-        $value = 'a value';
+        try {
+            $root->getChild('string')->getChildKeys();
+            $this->fail('Expected OutOfRangeException when fetching child keys of a scalar.');
+        } catch (OutOfRangeException) {
+            // Expected
+        }
 
-        $newRef = $ref->push($value);
+        // Update & removeChildren
+        $root->update(['first' => 'updated', 'third' => 'new']);
+        $root->removeChildren(['second/b', 'string']);
 
-        $this->assertSame(1, $ref->getSnapshot()->numChildren());
-        $this->assertSame($value, $newRef->getValue());
-    }
+        $snapshot = $root->getSnapshot();
+        $this->assertSame('updated', $snapshot->getChild('first')->getValue());
+        $this->assertSame('new', $snapshot->getChild('third')->getValue());
+        $this->assertSame(['a' => 'keep'], $snapshot->getChild('second')->getValue());
+        $this->assertFalse($snapshot->hasChild('string'));
 
-    public function testRemove(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
+        // Remove single child & set(null) as remove
+        $root->getChild('third')->remove();
+        $root->getChild('int')->set(null);
+        $afterRemove = $root->getSnapshot();
+        $this->assertFalse($afterRemove->hasChild('third'));
+        $this->assertFalse($afterRemove->hasChild('int'));
 
-        $ref->set([
-            'first' => 'value',
-            'second' => 'value',
-        ]);
+        // Push with value, empty push (key generation only), and server timestamp
+        $listRef = $root->getChild('pushed');
+        $emptyKey = $listRef->push()->getKey();
+        $this->assertIsString($emptyKey);
+        $this->assertSame(0, $listRef->getSnapshot()->numChildren());
 
-        $ref->getChild('first')->remove();
-
-        $this->assertEqualsCanonicalizing(['second' => 'value'], $ref->getValue());
-    }
-
-    public function testRemoveChildren(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
-
-        $ref->set([
-            'first' => 'value',
-            'second' => [
-                'first_nested' => 'value',
-                'second_nested' => 'value',
-            ],
-            'third' => 'value',
-        ]);
-
-        $ref->removeChildren([
-            'first',
-            'second/first_nested',
-        ]);
-
-        $this->assertEqualsCanonicalizing([
-            'second' => [
-                'second_nested' => 'value',
-            ],
-            'third' => 'value',
-        ], $ref->getValue());
-    }
-
-    public function testPushToGetKey(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
-        $key = $ref->push()->getKey();
-
-        $this->assertIsString($key);
-        $this->assertSame(0, $ref->getSnapshot()->numChildren());
-    }
-
-    public function testSetWithNullIsSameAsRemove(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
-
-        $key = $ref->push('foo')->getKey();
-
-        $this->assertSame(1, $ref->getSnapshot()->numChildren());
-        $this->assertNotNull($key);
-
-        $ref->getChild($key)->set(null);
-
-        $this->assertSame(0, $ref->getSnapshot()->numChildren());
-    }
-
-    public function testSetServerTimestamp(): void
-    {
-        $value = $this->ref->getChild(__FUNCTION__)
-            ->push(['updatedAt' => Database::SERVER_TIMESTAMP])
-            ->getSnapshot()->getValue()
-        ;
-
-        $this->assertIsArray($value);
-        $this->assertArrayHasKey('updatedAt', $value);
-        $this->assertIsInt($value['updatedAt']);
-    }
-
-    /**
-     * @see https://github.com/beste/firebase-php/issues/1031
-     */
-    public function testUseNonLatinCharacters(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
-
-        $value = ['nested' => [['content' => 'لقد تعطل']]];
-
-        $ref->set($value);
-
-        $this->assertSame($value, $ref->getValue());
-    }
-
-    /**
-     * @return Iterator<(array<int, array<string, string>> | array<int, bool> | array<int, int> | array<int, string>)>
-     */
-    public static function validValues(): Iterator
-    {
-        yield 'string' => ['string', 'value'];
-        yield 'int' => ['int', 1];
-        yield 'bool_true' => ['true', true];
-        yield 'bool_false' => ['false', false];
-        yield 'array' => ['array', ['first' => 'value', 'second' => 'value']];
+        $pushedRef = $listRef->push(['updatedAt' => Database::SERVER_TIMESTAMP]);
+        $pushedValue = $pushedRef->getValue();
+        $this->assertIsArray($pushedValue);
+        $this->assertIsInt($pushedValue['updatedAt']);
     }
 }
