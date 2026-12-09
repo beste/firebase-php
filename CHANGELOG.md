@@ -9,6 +9,10 @@ Please update your remote URL if you have forked or cloned the repository.
 
 ## Unreleased
 
+### Realtime Database
+
+* Fixed `Reference::getChild()` producing a leading double slash in the URI path when called on the root reference.
+
 ## 8.8.0 - 2026-12-07
 
 ### Security improvements
