@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Tests\Integration\Database;
 
-use Kreait\Firebase\Database\Reference;
 use Kreait\Firebase\Database\Transaction;
 use Kreait\Firebase\Exception\Database\TransactionFailed;
 use Kreait\Firebase\Tests\Integration\DatabaseTestCase;
@@ -17,72 +16,46 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('emulator')]
 final class TransactionTest extends DatabaseTestCase
 {
-    private Reference $ref;
-
-    protected function setUp(): void
+    public function testTransactionSetRemoveAndConflictDetection(): void
     {
-        $this->ref = self::$db->getReference(self::$refPrefix);
-    }
+        $ref = self::$db->getReference(self::$refPrefix);
 
-    public function testAValueCanBeWritten(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
-
+        // Set in transaction
         self::$db->runTransaction(static function (Transaction $transaction) use ($ref): void {
             $transaction->snapshot($ref);
-
-            $transaction->set($ref, 'new value');
+            $transaction->set($ref, 'initial');
         });
+        $this->assertSame('initial', $ref->getValue());
 
-        $this->assertSame('new value', $ref->getValue());
-    }
+        // Set conflict when remote changes after snapshot
+        try {
+            self::$db->runTransaction(static function (Transaction $transaction) use ($ref): void {
+                $transaction->snapshot($ref);
+                $ref->set('external-1');
+                $transaction->set($ref, 'conflicting');
+            });
+            $this->fail('Expected TransactionFailed on conflicting set.');
+        } catch (TransactionFailed) {
+            // Expected
+        }
 
-    public function testAValueCanBeDeleted(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
-        $ref->set('value');
+        // Remove conflict when remote changes after snapshot
+        try {
+            self::$db->runTransaction(static function (Transaction $transaction) use ($ref): void {
+                $transaction->snapshot($ref);
+                $ref->set('external-2');
+                $transaction->remove($ref);
+            });
+            $this->fail('Expected TransactionFailed on conflicting remove.');
+        } catch (TransactionFailed) {
+            // Expected
+        }
 
-        self::$db->runTransaction(function (Transaction $transaction) use ($ref): void {
+        // Remove in transaction
+        self::$db->runTransaction(static function (Transaction $transaction) use ($ref): void {
             $transaction->snapshot($ref);
             $transaction->remove($ref);
         });
-
         $this->assertNull($ref->getValue());
-    }
-
-    public function testATransactionPreventsAChangeWhenTheRemoteHasChanged(): void
-    {
-        $firstRef = $this->ref->getChild(__FUNCTION__);
-        $firstRef->set(['key' => 'value']);
-
-        $this->expectException(TransactionFailed::class);
-
-        self::$db->runTransaction(static function (Transaction $transaction) use ($firstRef): void {
-            $transaction->snapshot($firstRef);
-
-            // Set the value without a transaction to simulate an external change
-            $firstRef->set('new value');
-
-            // The etag has changed, so the transaction will fail
-            $transaction->set($firstRef, 'new value');
-        });
-    }
-
-    public function testATransactionPreventsADeletionWhenTheRemoteHasChanged(): void
-    {
-        $ref = $this->ref->getChild(__FUNCTION__);
-        $ref->set(['key' => 'value']);
-
-        $this->expectException(TransactionFailed::class);
-
-        self::$db->runTransaction(static function (Transaction $transaction) use ($ref): void {
-            $transaction->snapshot($ref);
-
-            // Set the value without a transaction to simulate an external change
-            $ref->set('new value');
-
-            // This should fail
-            $transaction->remove($ref);
-        });
     }
 }

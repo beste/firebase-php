@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kreait\Firebase\Tests\Unit\Database;
+
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\Uri;
+use Kreait\Firebase\Database;
+use Kreait\Firebase\Database\ApiClient;
+use Kreait\Firebase\Database\UrlBuilder;
+use Kreait\Firebase\Exception\DatabaseApiExceptionConverter;
+use Kreait\Firebase\Exception\InvalidArgumentException;
+use Kreait\Firebase\Exception\OutOfRangeException;
+use Kreait\Firebase\Http\ErrorResponseParser;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * @internal
+ */
+final class ReferenceTest extends TestCase
+{
+    private MockHandler $mock;
+
+    private Database $database;
+
+    protected function setUp(): void
+    {
+        $this->mock = new MockHandler();
+        $this->database = new Database(
+            new Uri('https://project.firebaseio.com'),
+            new ApiClient(
+                new Client(['handler' => $this->mock]),
+                UrlBuilder::create('https://project.firebaseio.com'),
+                new DatabaseApiExceptionConverter(new ErrorResponseParser()),
+            ),
+        );
+    }
+
+    public function testPathNavigation(): void
+    {
+        $root = $this->database->getReference();
+        $this->assertNull($root->getKey());
+        $this->assertSame('', $root->getPath());
+        $this->assertSame('https://project.firebaseio.com/', (string) $root);
+
+        $child = $root->getChild('parent/key');
+        $this->assertSame('key', $child->getKey());
+        $this->assertSame('parent/key', $child->getPath());
+        $this->assertSame('/parent/key', $child->getUri()->getPath());
+        $this->assertSame('parent', $child->getParent()->getPath());
+        $this->assertSame('/', $child->getRoot()->getUri()->getPath());
+
+        $fromUrl = $this->database->getReferenceFromUrl('https://project.firebaseio.com/parent/key');
+        $this->assertSame('parent/key', $fromUrl->getPath());
+    }
+
+    public function testGetParentOfRootThrows(): void
+    {
+        $this->expectException(OutOfRangeException::class);
+        $this->database->getReference('/')->getParent();
+    }
+
+    public function testGetReferenceFromMismatchedHostThrows(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->database->getReferenceFromUrl('https://other.firebaseio.com/path');
+    }
+
+    public function testGetChildKeysReturnsKeysOrThrowsForScalar(): void
+    {
+        $this->mock->append(
+            new Response(200, [], '{"a":true,"b":true}'),
+            new Response(200, [], '"scalar"'),
+        );
+
+        $ref = $this->database->getReference('items');
+        $this->assertSame(['a', 'b'], $ref->getChildKeys());
+
+        $this->expectException(OutOfRangeException::class);
+        $ref->getChildKeys();
+    }
+}
