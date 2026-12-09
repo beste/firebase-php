@@ -5,7 +5,6 @@
             "src"
         ]
     },
-    "tmpDir": "build/infection",
     "phpUnit": {
         "configDir": ".",
         "customPath": "tools/phpunit"
@@ -16,6 +15,8 @@
         "customPath": "tools/.phpstan/vendor/bin/phpstan"
     },
     "testFrameworkExtraArgs": "--testsuite=unit",
+    "minCoveredMsi": 78,
+    "ignoreMsiWithNoMutations": true,
     "logs": {
         "text": "build/infection/infection.log",
         "html": "build/infection/infection.html",
@@ -23,7 +24,7 @@
     },
     "mutators": {
         "@default": true,
-        // Equivalent on ASCII Firebase protocol constants and keys
+        // mb_* -> non-mb_* swaps behave identically on ASCII Firebase keys and error codes
         "MBString": false,
         // Public and protected API visibility is already enforced by Roave BC Check
         "ProtectedVisibility": false,

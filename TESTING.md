@@ -168,8 +168,8 @@ composer test:mutation -- src/Value/Uid.php
 composer test:mutation -- --git-diff-lines --git-diff-base=8.x
 ```
 
-Reports are written to `build/infection/`. Pull request CI runs Infection on changed lines with GitHub annotations and
-does not block merges on escaped mutants.
+Reports are written to `build/infection/`. CI runs Infection across `src/` on pull requests and `8.x` pushes and
+enforces `minCoveredMsi` configured in `infection.json5.dist`.
 
 ## Coverage and pre-push checks
 
