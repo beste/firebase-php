@@ -20,7 +20,10 @@
     "logs": {
         "text": "build/infection/infection.log",
         "html": "build/infection/infection.html",
-        "summary": "build/infection/summary.log"
+        "summary": "build/infection/summary.log",
+        "stryker": {
+            "report": "8.x"
+        }
     },
     "mutators": {
         "@default": true,

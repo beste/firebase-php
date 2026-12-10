@@ -664,6 +664,7 @@ jobs:
       - name: Run Infection
         env:
           XDEBUG_MODE: coverage
+          STRYKER_DASHBOARD_API_KEY: ${{ secrets.STRYKER_DASHBOARD_API_KEY }}
         run: |
           tools/infection \
             --no-interaction \
