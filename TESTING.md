@@ -168,8 +168,8 @@ composer test:mutation -- src/Value/Uid.php
 composer test:mutation -- --git-diff-lines --git-diff-base=8.x
 ```
 
-Reports are written to `build/infection/`. CI runs Infection across `src/` on pull requests and `8.x` pushes and
-enforces `minCoveredMsi` configured in `infection.json5.dist`.
+Reports are written to `build/infection/`. CI runs Infection across `src/` on pull requests and `8.x` pushes, enforces
+`minCoveredMsi` from `infection.json5.dist`, and publishes the `8.x` report and badge to the Stryker Dashboard.
 
 ## Coverage and pre-push checks
 
