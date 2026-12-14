@@ -16,13 +16,23 @@ use Psr\Http\Client\NetworkExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
-use function mb_stripos;
+use function stripos;
 
 /**
  * @internal
  */
 final readonly class RemoteConfigApiExceptionConverter
 {
+    /**
+     * @var array<non-empty-string, class-string<RemoteConfigException>>
+     */
+    private const array ERROR_MAP = [
+        'permission_denied' => PermissionDenied::class,
+        'aborted' => OperationAborted::class,
+        'version_mismatch' => VersionMismatch::class,
+        'validation_error' => ValidationFailed::class,
+    ];
+
     public function __construct(private ErrorResponseParser $responseParser)
     {
     }
@@ -54,20 +64,10 @@ final readonly class RemoteConfigApiExceptionConverter
             $code = $response->getStatusCode();
         }
 
-        if (mb_stripos($message, 'permission_denied') !== false) {
-            return new PermissionDenied($message, $code, $e);
-        }
-
-        if (mb_stripos($message, 'aborted') !== false) {
-            return new OperationAborted($message, $code, $e);
-        }
-
-        if (mb_stripos($message, 'version_mismatch') !== false) {
-            return new VersionMismatch($message, $code, $e);
-        }
-
-        if (mb_stripos($message, 'validation_error') !== false) {
-            return new ValidationFailed($message, $code, $e);
+        foreach (self::ERROR_MAP as $needle => $exceptionClass) {
+            if (stripos($message, $needle) !== false) {
+                return new $exceptionClass($message, $code, $e);
+            }
         }
 
         return new RemoteConfigError($message, $code, $e);

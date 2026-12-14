@@ -17,34 +17,28 @@ final class ErrorResponseParser
 {
     public function getErrorReasonFromResponse(ResponseInterface $response): string
     {
+        return $this->parseResponse($response)[0];
+    }
+
+    /**
+     * @return array{0: string, 1: array<mixed>}
+     */
+    public function parseResponse(ResponseInterface $response): array
+    {
         $responseBody = (string) $response->getBody();
 
         try {
             $data = Json::decode($responseBody, true);
         } catch (UnexpectedValueException) {
-            return $responseBody;
+            return [$responseBody, []];
         }
 
-        if (is_string($data['error']['message'] ?? null)) {
-            return $data['error']['message'];
-        }
+        $reason = match (true) {
+            is_string($data['error']['message'] ?? null) => $data['error']['message'],
+            is_string($data['error'] ?? null) => $data['error'],
+            default => $responseBody,
+        };
 
-        if (is_string($data['error'] ?? null)) {
-            return $data['error'];
-        }
-
-        return $responseBody;
-    }
-
-    /**
-     * @return array<mixed>
-     */
-    public function getErrorsFromResponse(ResponseInterface $response): array
-    {
-        try {
-            return Json::decode((string) $response->getBody(), true);
-        } catch (UnexpectedValueException) {
-            return [];
-        }
+        return [$reason, $data];
     }
 }

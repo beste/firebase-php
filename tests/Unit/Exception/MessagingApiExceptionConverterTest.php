@@ -152,10 +152,41 @@ final class MessagingApiExceptionConverterTest extends TestCase
                 'code' => 403,
                 'message' => 'The caller does not have permission',
                 'status' => 'PERMISSION_DENIED',
+                'details' => [
+                    [
+                        '@type' => 'type.googleapis.com/google.firebase.fcm.v1.FcmError',
+                        'errorCode' => 'THIRD_PARTY_AUTH_ERROR',
+                    ],
+                ],
             ],
         ]));
 
         $this->assertInstanceOf(AuthenticationError::class, $this->converter->convertResponse($response));
+    }
+
+    public function testItUsesJsonMessageWithoutFallbackRetryAfterOnJsonBadGateway(): void
+    {
+        $response = new Response(
+            502,
+            ['Content-Type' => 'application/JSON; charset=utf-8'],
+            Json::encode(['error' => ['message' => 'Upstream JSON error']]),
+        );
+
+        $converted = $this->converter->convertResponse($response);
+
+        $this->assertInstanceOf(ServerUnavailable::class, $converted);
+        $this->assertSame('Upstream JSON error', $converted->getMessage());
+        $this->assertNotInstanceOf(DateTimeImmutable::class, $converted->retryAfter());
+    }
+
+    public function testItPreservesZeroCodeOnFallbackMessagingError(): void
+    {
+        $response = new Response(504, [], Json::encode(['error' => ['message' => 'Gateway Timeout']]));
+
+        $converted = $this->converter->convertResponse($response);
+
+        $this->assertInstanceOf(MessagingError::class, $converted);
+        $this->assertSame(0, $converted->getCode());
     }
 
     public function testItKnowsWhenToRetryAfterWithSeconds(): void
