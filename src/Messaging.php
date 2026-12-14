@@ -12,31 +12,40 @@ use Kreait\Firebase\Exception\Messaging\NotFound;
 use Kreait\Firebase\Exception\MessagingApiExceptionConverter;
 use Kreait\Firebase\Exception\MessagingException;
 use Kreait\Firebase\Messaging\ApiClient;
+use Kreait\Firebase\Messaging\ApnsConfig;
 use Kreait\Firebase\Messaging\AppInstance;
 use Kreait\Firebase\Messaging\AppInstanceApiClient;
+use Kreait\Firebase\Messaging\CloudMessage;
 use Kreait\Firebase\Messaging\Event\MessagesSent;
 use Kreait\Firebase\Messaging\Message;
+use Kreait\Firebase\Messaging\MessageData;
 use Kreait\Firebase\Messaging\Messages;
 use Kreait\Firebase\Messaging\MessageTarget;
 use Kreait\Firebase\Messaging\MulticastSendReport;
-use Kreait\Firebase\Messaging\Processor\SetApnsContentAvailableIfNeeded;
-use Kreait\Firebase\Messaging\Processor\SetApnsPushTypeIfNeeded;
+use Kreait\Firebase\Messaging\Notification;
 use Kreait\Firebase\Messaging\RawMessageFromArray;
 use Kreait\Firebase\Messaging\RegistrationToken;
 use Kreait\Firebase\Messaging\RegistrationTokens;
 use Kreait\Firebase\Messaging\SendReport;
 use Kreait\Firebase\Messaging\Topic;
 use Psr\EventDispatcher\EventDispatcherInterface;
-use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
+use function array_fill;
 use function array_key_exists;
 use function array_keys;
 use function array_map;
+use function count;
+use function in_array;
+use function is_array;
+use function is_string;
 
 /**
  * @internal
+ *
+ * @phpstan-import-type ApnsConfigShape from ApnsConfig
+ * @phpstan-import-type NotificationShape from Notification
  */
 final readonly class Messaging implements Contract\Messaging
 {
@@ -50,14 +59,14 @@ final readonly class Messaging implements Contract\Messaging
 
     public function send(Message|array $message, bool $validateOnly = false): array
     {
-        $message = $this->makeMessage($message);
+        [$preparedMessage, $payload] = $this->prepareMessage($message);
 
-        if (!$this->messageHasTarget($message)) {
+        if (!$this->payloadHasTarget($payload)) {
             throw new InvalidArgument('The given message is missing a target');
         }
 
-        $reports = $this->sendAll([$message], $validateOnly)->getItems();
-        $report = array_shift($reports);
+        $reports = $this->sendPrepared([[$preparedMessage, $payload]], $validateOnly)->getItems();
+        $report = $reports[0] ?? null;
 
         if (!($report instanceof SendReport)) {
             return [];
@@ -69,62 +78,42 @@ final readonly class Messaging implements Contract\Messaging
             throw $error;
         }
 
-        if ($report->isSuccess()) {
-            return $report->result() ?? [];
-        }
-
-        return [];
+        return $report->isSuccess() ? ($report->result() ?? []) : [];
     }
 
     public function sendMulticast(Message|array $message, RegistrationTokens|RegistrationToken|array|string $registrationTokens, bool $validateOnly = false): MulticastSendReport
     {
-        $message = $message instanceof Message ? $message : new RawMessageFromArray($message);
         $registrationTokens = RegistrationTokens::fromValue($registrationTokens);
+        [, $basePayload] = $this->prepareMessage($message);
+        // Validate UTF-8 in all tokens upfront so a malformed token aborts before dispatching any request
+        Json::encode($registrationTokens->asStrings());
 
-        $messages = [];
+        unset(
+            $basePayload[MessageTarget::CONDITION],
+            $basePayload[MessageTarget::TOKEN],
+            $basePayload[MessageTarget::TOPIC],
+        );
+
+        $prepared = [];
 
         foreach ($registrationTokens as $registrationToken) {
-            $messages[] = $this->withChangedTarget($message, $registrationToken->value());
+            $payload = $basePayload;
+            $payload[MessageTarget::TOKEN] = $registrationToken->value();
+            $prepared[] = [new RawMessageFromArray($payload), $payload];
         }
 
-        return $this->sendAll($messages, $validateOnly);
+        return $this->sendPrepared($prepared, $validateOnly);
     }
 
     public function sendAll(array|Messages $messages, bool $validateOnly = false): MulticastSendReport
     {
-        $messages = $this->ensureMessages($messages);
-        $requests = $this->createSendRequests($messages, $validateOnly);
-        $sendReports = array_fill(0, count($messages), null);
+        $prepared = [];
 
-        $config = [
-            'fulfilled' => function (ResponseInterface $response, int $index) use ($messages, &$sendReports): void {
-                $message = $messages[$index];
+        foreach ($messages as $message) {
+            $prepared[] = $this->prepareMessage($message);
+        }
 
-                $json = Json::decode((string) $response->getBody(), true);
-
-                $sendReports[$index] = SendReport::success($this->getTarget($message), $json, $message);
-            },
-            'rejected' => function (Throwable $reason, int $index) use ($messages, &$sendReports): void {
-                $message = $messages[$index];
-
-                $error = $this->exceptionConverter->convertException($reason);
-
-                $sendReports[$index] = SendReport::failure($this->getTarget($message), $error, $message);
-            },
-        ];
-
-        $this->messagingApi->pool($requests(), $config)->wait();
-
-        // $sendReports has the same size as $messages, and each key is set by the `fulfilled` and `rejected`
-        // handlers above. The only way I could imagine a `null` value in the reports is when a request
-        // didn't return a response at all. I don't think it's possible, so letting PHPStan know.
-        assert(!in_array(null, $sendReports, true));
-
-        $report = MulticastSendReport::withItems($sendReports);
-
-        $this->eventDispatcher?->dispatch(new MessagesSent($report, $validateOnly));
-
-        return $report;
+        return $this->sendPrepared($prepared, $validateOnly);
     }
 
     public function validate(Message|array $message): array
@@ -233,90 +222,119 @@ final readonly class Messaging implements Contract\Messaging
     }
 
     /**
-     * @param iterable<Message|array<non-empty-string, mixed>> $messages
-     *
-     * @return list<Message>
+     * @param list<array{0: Message, 1: array<mixed>}> $prepared
      */
-    private function ensureMessages(iterable $messages): array
+    private function sendPrepared(array $prepared, bool $validateOnly): MulticastSendReport
     {
-        $ensured = [];
+        $requests = (function () use ($prepared, $validateOnly) {
+            foreach ($prepared as [$message]) {
+                yield $this->messagingApi->createSendRequestForMessage($message, $validateOnly);
+            }
+        })();
 
-        foreach ($messages as $message) {
-            $ensured[] = $this->makeMessage($message);
-        }
+        $sendReports = array_fill(0, count($prepared), null);
 
-        return $ensured;
+        $config = [
+            'fulfilled' => function (ResponseInterface $response, int $index) use ($prepared, &$sendReports): void {
+                [$message, $payload] = $prepared[$index];
+                $json = Json::decode((string) $response->getBody(), true);
+
+                $sendReports[$index] = SendReport::success($this->getTargetFromPayload($payload), $json, $message);
+            },
+            'rejected' => function (Throwable $reason, int $index) use ($prepared, &$sendReports): void {
+                [$message, $payload] = $prepared[$index];
+                $error = $this->exceptionConverter->convertException($reason);
+
+                $sendReports[$index] = SendReport::failure($this->getTargetFromPayload($payload), $error, $message);
+            },
+        ];
+
+        $this->messagingApi->pool($requests, $config)->wait();
+
+        // Each index is filled by either the fulfilled or rejected callback above.
+        assert(!in_array(null, $sendReports, true));
+
+        $report = MulticastSendReport::withItems($sendReports);
+
+        $this->eventDispatcher?->dispatch(new MessagesSent($report, $validateOnly));
+
+        return $report;
     }
 
     /**
      * @param Message|array<non-empty-string, mixed> $message
      *
      * @throws InvalidArgumentException
+     *
+     * @return array{0: Message, 1: array<mixed>}
      */
-    private function makeMessage(Message|array $message): Message
+    private function prepareMessage(Message|array $message): array
     {
-        $message = $message instanceof Message ? $message : new RawMessageFromArray($message);
+        $messageObject = $message instanceof Message ? $message : new RawMessageFromArray($message);
+        $payload = $messageObject instanceof CloudMessage
+            ? $messageObject->jsonSerialize()
+            : Json::decode(Json::encode($messageObject), true);
 
-        $message = (new SetApnsPushTypeIfNeeded())($message);
+        if (is_array($payload['data'] ?? null)) {
+            MessageData::fromArray($payload['data']);
+        }
 
-        return (new SetApnsContentAvailableIfNeeded())($message);
+        /** @var NotificationShape|null $notificationData */
+        $notificationData = is_array($payload['notification'] ?? null) ? $payload['notification'] : null;
+        $notification = $notificationData !== null ? Notification::fromArray($notificationData) : null;
+
+        /** @var ApnsConfigShape|null $apnsData */
+        $apnsData = is_array($payload['apns'] ?? null) ? $payload['apns'] : null;
+        $apnsConfig = $apnsData !== null ? ApnsConfig::fromArray($apnsData) : ApnsConfig::new();
+
+        $isAlert = $notification instanceof Notification || $apnsConfig->isAlert();
+        $hasData = (is_array($payload['data'] ?? null) && $payload['data'] !== []) || $apnsConfig->data() !== [];
+
+        if (!$isAlert && !$hasData) {
+            return [$messageObject, $payload];
+        }
+
+        $changed = false;
+
+        if (!$apnsConfig->hasHeader('apns-push-type')) {
+            $apnsConfig = $apnsConfig->withHeader('apns-push-type', $isAlert ? 'alert' : 'background');
+            $changed = true;
+        }
+
+        if (!$isAlert) {
+            $apnsConfig = $apnsConfig->withApsField('content-available', 1);
+            $changed = true;
+        }
+
+        if ($changed) {
+            $payload['apns'] = $apnsConfig->toArray();
+            $messageObject = new RawMessageFromArray($payload);
+        }
+
+        return [$messageObject, $payload];
     }
 
     /**
-     * @param iterable<Message> $messages
-     * @return callable(): list<RequestInterface>
+     * @param array<mixed> $payload
      */
-    private function createSendRequests(iterable $messages, bool $validateOnly): callable
+    private function payloadHasTarget(array $payload): bool
     {
-        return function () use ($messages, $validateOnly) {
-            foreach ($messages as $message) {
-                yield $this->messagingApi->createSendRequestForMessage($message, $validateOnly);
+        return array_key_exists(MessageTarget::CONDITION, $payload)
+            || array_key_exists(MessageTarget::TOKEN, $payload)
+            || array_key_exists(MessageTarget::TOPIC, $payload);
+    }
+
+    /**
+     * @param array<mixed> $payload
+     */
+    private function getTargetFromPayload(array $payload): MessageTarget
+    {
+        foreach ([MessageTarget::CONDITION, MessageTarget::TOKEN, MessageTarget::TOPIC] as $type) {
+            $value = $payload[$type] ?? null;
+
+            if (is_string($value) && $value !== '') {
+                return MessageTarget::with($type, $value);
             }
-        };
-    }
-
-    private function messageHasTarget(Message $message): bool
-    {
-        $check = Json::decode(Json::encode($message), true);
-
-        return array_key_exists(MessageTarget::CONDITION, $check)
-            || array_key_exists(MessageTarget::TOKEN, $check)
-            || array_key_exists(MessageTarget::TOPIC, $check);
-    }
-
-    private function withChangedTarget(Message $message, string $value): RawMessageFromArray
-    {
-        $message = Json::decode(Json::encode($message), true);
-
-        unset(
-            $message[MessageTarget::CONDITION],
-            $message[MessageTarget::TOKEN],
-            $message[MessageTarget::TOPIC],
-        );
-
-        $message[MessageTarget::TOKEN] = $value;
-
-        return new RawMessageFromArray($message);
-    }
-
-    private function getTarget(Message $message): MessageTarget
-    {
-        $message = Json::decode(Json::encode($message), true);
-
-        $condition = $message[MessageTarget::CONDITION] ?? null;
-        $token = $message[MessageTarget::TOKEN] ?? null;
-        $topic = $message[MessageTarget::TOPIC] ?? null;
-
-        if (is_string($condition) && $condition !== '') {
-            return MessageTarget::with(MessageTarget::CONDITION, $condition);
-        }
-
-        if (is_string($token) && $token !== '') {
-            return MessageTarget::with(MessageTarget::TOKEN, $token);
-        }
-
-        if (is_string($topic) && $topic !== '') {
-            return MessageTarget::with(MessageTarget::TOPIC, $topic);
         }
 
         return MessageTarget::with(MessageTarget::UNKNOWN, 'unknown');

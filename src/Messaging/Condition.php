@@ -8,10 +8,10 @@ use JsonSerializable;
 use Kreait\Firebase\Exception\Messaging\InvalidArgument;
 use Stringable;
 
-use function mb_strtolower;
-use function mb_substr_count;
 use function sprintf;
 use function str_replace;
+use function strtolower;
+use function substr_count;
 
 final readonly class Condition implements JsonSerializable, Stringable
 {
@@ -37,11 +37,11 @@ final readonly class Condition implements JsonSerializable, Stringable
     {
         $value = str_replace('"', "'", $value);
 
-        if ((mb_substr_count($value, "'") % 2) !== 0) {
+        if ((substr_count($value, "'") % 2) !== 0) {
             throw new InvalidArgument(sprintf('The condition "%s" contains an uneven amount of quotes.', $value));
         }
 
-        if (mb_substr_count(mb_strtolower($value), 'in topics') > 5) {
+        if (substr_count(strtolower($value), 'in topics') > 5) {
             throw new InvalidArgument(sprintf('The condition "%s" contains more than 5 topics.', $value));
         }
 

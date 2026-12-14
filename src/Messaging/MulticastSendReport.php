@@ -53,14 +53,18 @@ final class MulticastSendReport implements Countable
 
     public function hasFailures(): bool
     {
-        return $this->failures()->count() > 0;
+        foreach ($this->items as $item) {
+            if ($item->isFailure()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function filter(callable $callback): self
     {
-        $items = $this->items;
-
-        return self::withItems(array_values(array_filter($items, $callback)));
+        return self::withItems(array_values(array_filter($this->items, $callback)));
     }
 
     /**
@@ -76,10 +80,15 @@ final class MulticastSendReport implements Countable
      */
     public function validTokens(): array
     {
-        return $this->successes()
-            ->filter(static fn(SendReport $report): bool => $report->target()->type() === MessageTarget::TOKEN)
-            ->map(static fn(SendReport $report): string => $report->target()->value())
-        ;
+        $tokens = [];
+
+        foreach ($this->items as $report) {
+            if ($report->isSuccess() && $report->target()->type() === MessageTarget::TOKEN) {
+                $tokens[] = $report->target()->value();
+            }
+        }
+
+        return $tokens;
     }
 
     /**
@@ -89,10 +98,15 @@ final class MulticastSendReport implements Countable
      */
     public function unknownTokens(): array
     {
-        return $this
-            ->filter(static fn(SendReport $report): bool => $report->messageWasSentToUnknownToken())
-            ->map(static fn(SendReport $report): string => $report->target()->value())
-        ;
+        $tokens = [];
+
+        foreach ($this->items as $report) {
+            if ($report->messageWasSentToUnknownToken()) {
+                $tokens[] = $report->target()->value();
+            }
+        }
+
+        return $tokens;
     }
 
     /**
@@ -102,10 +116,15 @@ final class MulticastSendReport implements Countable
      */
     public function invalidTokens(): array
     {
-        return $this
-            ->filter(static fn(SendReport $report): bool => $report->messageTargetWasInvalid())
-            ->map(static fn(SendReport $report): string => $report->target()->value())
-        ;
+        $tokens = [];
+
+        foreach ($this->items as $report) {
+            if ($report->messageTargetWasInvalid()) {
+                $tokens[] = $report->target()->value();
+            }
+        }
+
+        return $tokens;
     }
 
     public function count(): int

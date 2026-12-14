@@ -10,8 +10,8 @@ use Kreait\Firebase\Exception\InvalidArgumentException;
 use function in_array;
 use function mb_detect_encoding;
 use function mb_detect_order;
-use function mb_strtolower;
 use function str_starts_with;
+use function strtolower;
 
 final readonly class MessageData implements JsonSerializable
 {
@@ -72,7 +72,7 @@ final readonly class MessageData implements JsonSerializable
      */
     private static function assertValidKey(string $key): string
     {
-        $check = mb_strtolower($key);
+        $check = strtolower($key);
 
         // According to the docs, "notification" is reserved, but it's still accepted ¯\_(ツ)_/¯
         $reservedWords = ['from', /* 'notification', */ 'message_type'];

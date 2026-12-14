@@ -38,64 +38,7 @@ final readonly class AppInstanceApiClient
      */
     public function subscribeToTopics(array $topics, RegistrationTokens $tokens): array
     {
-        $promises = [];
-        $tokenStrings = $tokens->asStrings();
-
-        foreach ($topics as $topic) {
-            $topicName = $topic->value();
-
-            $promises[$topicName] = $this->client
-                ->requestAsync('POST', '/iid/v1:batchAdd', [
-                    'json' => [
-                        'to' => '/topics/'.$topicName,
-                        'registration_tokens' => $tokenStrings,
-                    ],
-                ])
-                ->then(static fn(ResponseInterface $response): mixed => Json::decode((string) $response->getBody(), true))
-            ;
-        }
-
-        $responses = Utils::settle($promises)->wait();
-
-        $result = [];
-
-        foreach ($responses as $topicName => $response) {
-            $topicName = (string) $topicName;
-
-            switch ($response['state']) {
-                case 'fulfilled':
-                    $topicResults = [];
-
-                    foreach ($response['value']['results'] as $index => $tokenResult) {
-                        $token = $tokenStrings[$index];
-
-                        if ($tokenResult === []) {
-                            $topicResults[$token] = 'OK';
-
-                            continue;
-                        }
-
-                        if (isset($tokenResult['error'])) {
-                            $topicResults[$token] = $tokenResult['error'];
-
-                            continue;
-                        }
-
-                        $topicResults[$token] = 'UNKNOWN';
-                    }
-
-                    $result[$topicName] = $topicResults;
-
-                    break;
-
-                case 'rejected':
-                    $result[$topicName] = $response['reason']->getMessage(); // @phpstan-ignore typePerfect.noMixedMethodCaller
-
-                    break;
-            }
-        }
-
-        return $result;
+        return $this->updateTopicSubscriptions('/iid/v1:batchAdd', $topics, $tokens);
     }
 
     /**
@@ -105,6 +48,16 @@ final readonly class AppInstanceApiClient
      */
     public function unsubscribeFromTopics(array $topics, RegistrationTokens $tokens): array
     {
+        return $this->updateTopicSubscriptions('/iid/v1:batchRemove', $topics, $tokens);
+    }
+
+    /**
+     * @param array<Topic> $topics
+     *
+     * @return array<string, array<string, string>>
+     */
+    private function updateTopicSubscriptions(string $endpoint, array $topics, RegistrationTokens $tokens): array
+    {
         $promises = [];
         $tokenStrings = $tokens->asStrings();
 
@@ -112,7 +65,7 @@ final readonly class AppInstanceApiClient
             $topicName = $topic->value();
 
             $promises[$topicName] = $this->client
-                ->requestAsync('POST', '/iid/v1:batchRemove', [
+                ->requestAsync('POST', $endpoint, [
                     'json' => [
                         'to' => '/topics/'.$topicName,
                         'registration_tokens' => $tokenStrings,
@@ -129,37 +82,25 @@ final readonly class AppInstanceApiClient
         foreach ($responses as $topicName => $response) {
             $topicName = (string) $topicName;
 
-            switch ($response['state']) {
-                case 'fulfilled':
-                    $topicResults = [];
+            if ($response['state'] === 'rejected') {
+                $result[$topicName] = $response['reason']->getMessage(); // @phpstan-ignore typePerfect.noMixedMethodCaller
 
-                    foreach ($response['value']['results'] as $index => $tokenResult) {
-                        $token = $tokenStrings[$index];
-
-                        if ($tokenResult === []) {
-                            $topicResults[$token] = 'OK';
-
-                            continue;
-                        }
-
-                        if (isset($tokenResult['error'])) {
-                            $topicResults[$token] = (string) $tokenResult['error'];
-
-                            continue;
-                        }
-
-                        $topicResults[$token] = 'UNKNOWN';
-                    }
-
-                    $result[$topicName] = $topicResults;
-
-                    break;
-
-                case 'rejected':
-                    $result[$topicName] = $response['reason']->getMessage(); // @phpstan-ignore typePerfect.noMixedMethodCaller
-
-                    break;
+                continue;
             }
+
+            $topicResults = [];
+
+            foreach ($response['value']['results'] as $index => $tokenResult) {
+                $token = $tokenStrings[$index];
+
+                $topicResults[$token] = match (true) {
+                    $tokenResult === [] => 'OK',
+                    isset($tokenResult['error']) => (string) $tokenResult['error'],
+                    default => 'UNKNOWN',
+                };
+            }
+
+            $result[$topicName] = $topicResults;
         }
 
         return $result;

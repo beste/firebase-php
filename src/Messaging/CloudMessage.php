@@ -29,7 +29,7 @@ use function implode;
  *     condition?: non-empty-string,
  *     data?: MessageData|array<non-empty-string, string>,
  *     notification?: Notification|NotificationShape,
- *     android?: AndroidConfigShape,
+ *     android?: AndroidConfig|AndroidConfigShape,
  *     apns?: ApnsConfig|ApnsConfigShape,
  *     webpush?: WebPushConfig|WebPushConfigShape,
  *     fcm_options?: FcmOptions|FcmOptionsShape,
@@ -93,34 +93,28 @@ final class CloudMessage implements Message
 
         $new = new self(self::determineTargetFromArray($data));
 
-        $messageData = $data['data'] ?? null;
-        if ($messageData !== null) {
-            $new = $new->withData($messageData);
+        if (isset($data['data'])) {
+            $new->data = $data['data'] instanceof MessageData ? $data['data'] : MessageData::fromArray($data['data']);
         }
 
-        $notification = $data['notification'] ?? null;
-        if ($notification !== null) {
-            $new = $new->withNotification($notification);
+        if (isset($data['notification'])) {
+            $new->notification = $data['notification'] instanceof Notification ? $data['notification'] : Notification::fromArray($data['notification']);
         }
 
-        $androidConfig = $data['android'] ?? null;
-        if ($androidConfig !== null) {
-            $new = $new->withAndroidConfig($androidConfig);
+        if (isset($data['android'])) {
+            $new->androidConfig = $data['android'] instanceof AndroidConfig ? $data['android'] : AndroidConfig::fromArray($data['android']);
         }
 
-        $apnsConfig = $data['apns'] ?? null;
-        if ($apnsConfig !== null) {
-            $new = $new->withApnsConfig($apnsConfig);
+        if (isset($data['apns'])) {
+            $new->apnsConfig = $data['apns'] instanceof ApnsConfig ? $data['apns'] : ApnsConfig::fromArray($data['apns']);
         }
 
-        $webPushConfig = $data['webpush'] ?? null;
-        if ($webPushConfig !== null) {
-            $new = $new->withWebPushConfig($webPushConfig);
+        if (isset($data['webpush'])) {
+            $new->webPushConfig = $data['webpush'] instanceof WebPushConfig ? $data['webpush'] : WebPushConfig::fromArray($data['webpush']);
         }
 
-        $fcmOptions = $data['fcm_options'] ?? null;
-        if ($fcmOptions !== null) {
-            return $new->withFcmOptions($fcmOptions);
+        if (isset($data['fcm_options'])) {
+            $new->fcmOptions = $data['fcm_options'] instanceof FcmOptions ? $data['fcm_options'] : FcmOptions::fromArray($data['fcm_options']);
         }
 
         return $new;
@@ -312,11 +306,11 @@ final class CloudMessage implements Message
             'fcm_options' => $this->fcmOptions,
         ];
 
-        $data = Json::decode(Json::encode($data), true);
-
         if ($this->target->type() !== MessageTarget::UNKNOWN) {
             $data[$this->target->type()] = $this->target->value();
         }
+
+        $data = Json::decode(Json::encode($data), true);
 
         return array_filter(
             $data,
@@ -329,19 +323,10 @@ final class CloudMessage implements Message
      */
     private static function determineTargetFromArray(array $data): MessageTarget
     {
-        $targetValue = $data[MessageTarget::CONDITION] ?? null;
-        if ($targetValue !== null) {
-            return MessageTarget::with(MessageTarget::CONDITION, $targetValue);
-        }
-
-        $targetValue = $data[MessageTarget::TOKEN] ?? null;
-        if ($targetValue !== null) {
-            return MessageTarget::with(MessageTarget::TOKEN, $targetValue);
-        }
-
-        $targetValue = $data[MessageTarget::TOPIC] ?? null;
-        if ($targetValue !== null) {
-            return MessageTarget::with(MessageTarget::TOPIC, $targetValue);
+        foreach ([MessageTarget::CONDITION, MessageTarget::TOKEN, MessageTarget::TOPIC] as $type) {
+            if (isset($data[$type])) {
+                return MessageTarget::with($type, $data[$type]);
+            }
         }
 
         return MessageTarget::with(MessageTarget::UNKNOWN, 'unknown');

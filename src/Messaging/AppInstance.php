@@ -61,12 +61,15 @@ final readonly class AppInstance implements JsonSerializable
      */
     public function isSubscribedToTopic(Topic|string $topic): bool
     {
-        $topic = $topic instanceof Topic ? $topic : Topic::fromValue($topic);
+        $topicValue = ($topic instanceof Topic ? $topic : Topic::fromValue($topic))->value();
 
-        return $this->topicSubscriptions
-            ->filter(static fn(TopicSubscription $subscription): bool => $topic->value() === $subscription->topic()->value())
-            ->count() > 0
-        ;
+        foreach ($this->topicSubscriptions as $subscription) {
+            if ($subscription->topic()->value() === $topicValue) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
