@@ -34,6 +34,27 @@ final class UpdateUserTest extends TestCase
         UpdateUser::withProperties([])->jsonSerialize();
     }
 
+    public function testFluentMutatorsReturnNewInstances(): void
+    {
+        $base = UpdateUser::new()->withUid('some-uid');
+        $steps = [
+            $base->withRemovedPhotoUrl(),
+            $base->withRemovedDisplayName(),
+            $base->withRemovedEmail(),
+            $base->withRemovedPhoneNumber(),
+            $base->withRemovedProvider('google.com'),
+            $base->withCustomAttributes(['admin' => true]),
+            $base->resetMultiFactor(),
+            $base->withMultiFactors([['displayName' => 'Phone', 'phoneInfo' => '+123456789']]),
+        ];
+
+        $this->assertEquals(['localId' => 'some-uid'], $base->jsonSerialize());
+        foreach ($steps as $next) {
+            $this->assertNotSame($base, $next);
+            $this->assertNotEquals(['localId' => 'some-uid'], $next->jsonSerialize());
+        }
+    }
+
     /**
      * @return Iterator<array<array<int, array<string, mixed>>, mixed>>
      */
@@ -118,6 +139,10 @@ final class UpdateUserTest extends TestCase
             $given + ['phonenumber' => null],
             $expected + ['deleteProvider' => ['phone']],
         ];
+        yield 'phonenumber is empty string' => [
+            $given + ['phonenumber' => ''],
+            $expected + ['deleteProvider' => ['phone']],
+        ];
         yield 'deleteprovider phone' => [
             $given + ['deleteprovider' => 'phone'],
             $expected + ['deleteProvider' => ['phone']],
@@ -125,6 +150,12 @@ final class UpdateUserTest extends TestCase
         yield 'deleteproviders phone, password' => [
             $given + ['deleteproviders' => ['phone', 'password']],
             $expected + ['deleteProvider' => ['phone', 'password']],
+        ];
+        yield 'deleteproviders generator' => [
+            $given + ['deleteproviders' => (static function (): Iterator {
+                yield 'google.com';
+            })()],
+            $expected + ['deleteProvider' => ['google.com']],
         ];
         yield 'removeprovider phone' => [
             $given + ['removeprovider' => 'phone'],
@@ -137,6 +168,14 @@ final class UpdateUserTest extends TestCase
         yield 'deleteAttribute displayname' => [
             $given + ['deleteAttribute' => 'displayname'],
             $expected + ['deleteAttribute' => [UpdateUser::DISPLAY_NAME]],
+        ];
+        yield 'deleteAttribute uppercase DISPLAY_NAME' => [
+            $given + ['deleteAttribute' => 'DISPLAY_NAME'],
+            $expected + ['deleteAttribute' => [UpdateUser::DISPLAY_NAME]],
+        ];
+        yield 'duplicate deleteAttributes are deduplicated' => [
+            $given + ['deleteAttributes' => ['photo', 'photourl']],
+            $expected + ['deleteAttribute' => [UpdateUser::PHOTO_URL]],
         ];
         yield 'deleteAttributes displayname' => [
             $given + ['deleteAttributes' => ['displayname']],
@@ -161,6 +200,18 @@ final class UpdateUserTest extends TestCase
         yield 'customAttributes' => [
             $given + ['customAttributes' => $claims = ['admin' => true, 'groupId' => '2345']],
             $expected + ['customAttributes' => Json::encode($claims)],
+        ];
+        yield 'resetMultiFactor true' => [
+            $given + ['resetMultiFactor' => true],
+            $expected + ['mfa' => ['enrollments' => []]],
+        ];
+        yield 'resetMultiFactor false' => [
+            $given + ['resetMultiFactor' => false],
+            $expected,
+        ];
+        yield 'multiFactors' => [
+            $given + ['multiFactors' => $enrollments = [['displayName' => 'Phone', 'phoneInfo' => '+123456789']]],
+            $expected + ['mfa' => ['enrollments' => $enrollments]],
         ];
     }
 }
