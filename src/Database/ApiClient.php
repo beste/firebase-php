@@ -139,14 +139,12 @@ final readonly class ApiClient
     }
 
     /**
-     * @param array<string, mixed>|null $options
+     * @param array<string, mixed> $options
      *
      * @throws DatabaseException
      */
-    private function requestApi(string $method, string $path, ?array $options = []): ResponseInterface
+    private function requestApi(string $method, string $path, array $options = []): ResponseInterface
     {
-        $options ??= [];
-
         $uri = new Uri($path);
 
         $url = $this->resourceUrlBuilder->getUrl(

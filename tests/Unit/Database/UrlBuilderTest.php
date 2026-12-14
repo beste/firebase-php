@@ -39,6 +39,7 @@ final class UrlBuilderTest extends TestCase
         yield 'wrong scheme' => ['ftp://example.com'];
         yield 'no scheme' => ['example.com'];
         yield 'unexpected host' => ['https://project.attacker.test'];
+        yield 'suffix without dot separator' => ['https://project.attackerfirebaseio.com'];
         yield 'url path is not allowed' => ['https://project.firebaseio.com/path'];
         yield 'query string is not allowed' => ['https://project.firebaseio.com?ns=project'];
         yield 'fragment is not allowed' => ['https://project.firebaseio.com#fragment'];
@@ -76,6 +77,12 @@ final class UrlBuilderTest extends TestCase
     {
         yield 'firebaseio host, empty path, empty query' => [
             'https://project.firebaseio.com',
+            '',
+            [],
+            'https://project.firebaseio.com/',
+        ];
+        yield 'firebaseio host with trailing slash, empty path, empty query' => [
+            'https://project.firebaseio.com/',
             '',
             [],
             'https://project.firebaseio.com/',

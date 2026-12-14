@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Database;
 
-use Kreait\Firebase\Database\Query\Sorter\Noop;
 use Kreait\Firebase\Exception\DatabaseException;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\OutOfRangeException;
@@ -75,13 +74,13 @@ final readonly class Reference implements Stringable
      */
     public function getParent(): self
     {
-        if ($this->getPath() === '') {
+        $path = $this->getPath();
+
+        if ($path === '') {
             throw new OutOfRangeException('Cannot get parent of root reference');
         }
 
-        $parentPath = dirname($this->getPath());
-
-        return new self($this->uri->withPath('/'.ltrim($parentPath, '/')), $this->apiClient);
+        return new self($this->uri->withPath('/'.ltrim(dirname($path), '/')), $this->apiClient);
     }
 
     /**
@@ -102,7 +101,7 @@ final readonly class Reference implements Stringable
      */
     public function getChild(string $path): self
     {
-        $childPath = '/'.trim(trim($this->uri->getPath(), '/').'/'.trim($path, '/'), '/');
+        $childPath = '/'.trim($this->getPath().'/'.trim($path, '/'), '/');
 
         try {
             return new self($this->uri->withPath($childPath), $this->apiClient);
@@ -387,6 +386,6 @@ final readonly class Reference implements Stringable
      */
     private function query(): Query
     {
-        return new Query($this, $this->apiClient, [], new Noop());
+        return new Query($this, $this->apiClient);
     }
 }

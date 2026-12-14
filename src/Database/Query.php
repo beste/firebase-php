@@ -4,25 +4,24 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Database;
 
-use Kreait\Firebase\Database\Query\Filter;
-use Kreait\Firebase\Database\Query\Filter\EndAt;
-use Kreait\Firebase\Database\Query\Filter\EndBefore;
-use Kreait\Firebase\Database\Query\Filter\EqualTo;
-use Kreait\Firebase\Database\Query\Filter\LimitToFirst;
-use Kreait\Firebase\Database\Query\Filter\LimitToLast;
-use Kreait\Firebase\Database\Query\Filter\Shallow;
-use Kreait\Firebase\Database\Query\Filter\StartAfter;
-use Kreait\Firebase\Database\Query\Filter\StartAt;
-use Kreait\Firebase\Database\Query\Sorter;
-use Kreait\Firebase\Database\Query\Sorter\Noop;
-use Kreait\Firebase\Database\Query\Sorter\OrderByChild;
-use Kreait\Firebase\Database\Query\Sorter\OrderByKey;
-use Kreait\Firebase\Database\Query\Sorter\OrderByValue;
+use Beste\Json;
+use Closure;
+use GuzzleHttp\Psr7\Query as GuzzleQuery;
 use Kreait\Firebase\Exception\Database\DatabaseNotFound;
 use Kreait\Firebase\Exception\Database\UnsupportedQuery;
 use Kreait\Firebase\Exception\DatabaseException;
+use Kreait\Firebase\Exception\InvalidArgumentException;
 use Psr\Http\Message\UriInterface;
 use Stringable;
+
+use function array_merge;
+use function asort;
+use function is_array;
+use function JmesPath\search;
+use function ksort;
+use function sprintf;
+use function str_replace;
+use function uasort;
 
 /**
  * A Query sorts and filters the data at a database location so only a subset of the child data is included.
@@ -40,15 +39,15 @@ final readonly class Query implements Stringable
     /**
      * @internal
      *
-     * @param list<Filter> $filters
+     * @param array<string, int|string> $queryParams
+     * @param (Closure(array<mixed>): array<mixed>)|null $sorter
      */
     public function __construct(
         private Reference $reference,
         private ApiClient $apiClient,
-        private array $filters,
-        private Sorter $sorter,
-    )
-    {
+        private array $queryParams = [],
+        private ?Closure $sorter = null,
+    ) {
     }
 
     /**
@@ -92,10 +91,8 @@ final readonly class Query implements Stringable
             );
         }
 
-        $value = $this->sorter->modifyValue($value);
-
-        foreach ($this->filters as $filter) {
-            $value = $filter->modifyValue($value);
+        if (is_array($value) && $this->sorter instanceof Closure) {
+            $value = ($this->sorter)($value);
         }
 
         return new Snapshot($this->reference, $value);
@@ -119,7 +116,7 @@ final readonly class Query implements Stringable
      */
     public function endAt(float|bool|int|string $value): self
     {
-        return $this->withAddedFilter(new EndAt($value));
+        return $this->withQueryParam('endAt', Json::encode($value));
     }
 
     /**
@@ -127,7 +124,7 @@ final readonly class Query implements Stringable
      */
     public function endBefore(float|bool|int|string $value): self
     {
-        return $this->withAddedFilter(new EndBefore($value));
+        return $this->withQueryParam('endBefore', Json::encode($value));
     }
 
     /**
@@ -135,7 +132,7 @@ final readonly class Query implements Stringable
      */
     public function equalTo(float|bool|int|string $value): self
     {
-        return $this->withAddedFilter(new EqualTo($value));
+        return $this->withQueryParam('equalTo', Json::encode($value));
     }
 
     /**
@@ -143,7 +140,7 @@ final readonly class Query implements Stringable
      */
     public function startAt(float|bool|int|string $value): self
     {
-        return $this->withAddedFilter(new StartAt($value));
+        return $this->withQueryParam('startAt', Json::encode($value));
     }
 
     /**
@@ -151,7 +148,7 @@ final readonly class Query implements Stringable
      */
     public function startAfter(float|bool|int|string $value): self
     {
-        return $this->withAddedFilter(new StartAfter($value));
+        return $this->withQueryParam('startAfter', Json::encode($value));
     }
 
     /**
@@ -159,7 +156,7 @@ final readonly class Query implements Stringable
      */
     public function limitToFirst(int $limit): self
     {
-        return $this->withAddedFilter(new LimitToFirst($limit));
+        return $this->withLimit('limitToFirst', $limit);
     }
 
     /**
@@ -167,7 +164,7 @@ final readonly class Query implements Stringable
      */
     public function limitToLast(int $limit): self
     {
-        return $this->withAddedFilter(new LimitToLast($limit));
+        return $this->withLimit('limitToLast', $limit);
     }
 
     /**
@@ -180,7 +177,16 @@ final readonly class Query implements Stringable
      */
     public function orderByChild(string $childKey): self
     {
-        return $this->withSorter(new OrderByChild($childKey));
+        $expression = str_replace('/', '.', $childKey);
+
+        return $this->withOrder(
+            sprintf('"%s"', $childKey),
+            static function (array $value) use ($expression): array {
+                uasort($value, static fn($a, $b): int => search($expression, $a) <=> search($expression, $b));
+
+                return $value;
+            },
+        );
     }
 
     /**
@@ -195,7 +201,11 @@ final readonly class Query implements Stringable
      */
     public function orderByKey(): self
     {
-        return $this->withSorter(new OrderByKey());
+        return $this->withOrder('"$key"', static function (array $value): array {
+            ksort($value);
+
+            return $value;
+        });
     }
 
     /**
@@ -211,7 +221,11 @@ final readonly class Query implements Stringable
      */
     public function orderByValue(): self
     {
-        return $this->withSorter(new OrderByValue());
+        return $this->withOrder('"$value"', static function (array $value): array {
+            asort($value);
+
+            return $value;
+        });
     }
 
     /**
@@ -226,7 +240,7 @@ final readonly class Query implements Stringable
      */
     public function shallow(): self
     {
-        return $this->withAddedFilter(new Shallow());
+        return $this->withQueryParam('shallow', 'true');
     }
 
     /**
@@ -242,36 +256,52 @@ final readonly class Query implements Stringable
     public function getUri(): UriInterface
     {
         $uri = $this->reference->getUri();
-        $uri = $this->sorter->modifyUri($uri);
 
-        foreach ($this->filters as $filter) {
-            $uri = $filter->modifyUri($uri);
+        if ($this->queryParams === []) {
+            return $uri;
         }
 
-        return $uri;
+        $params = array_merge(GuzzleQuery::parse($uri->getQuery()), $this->queryParams);
+
+        return $uri->withQuery(GuzzleQuery::build($params));
     }
 
-    private function withAddedFilter(Filter $filter): self
+    private function withLimit(string $param, int $limit): self
     {
+        if ($limit < 1) {
+            throw new InvalidArgumentException('Limit must be 1 or greater');
+        }
+
+        return $this->withQueryParam($param, $limit);
+    }
+
+    private function withQueryParam(string $key, int|string $value): self
+    {
+        $queryParams = $this->queryParams;
+        $queryParams[$key] = $value;
+
         return new self(
             $this->reference,
             $this->apiClient,
-            [...$this->filters, $filter],
-            $this->sorter
+            $queryParams,
+            $this->sorter,
         );
     }
 
-    private function withSorter(Sorter $sorter): self
+    /**
+     * @param Closure(array<mixed>): array<mixed> $sorter
+     */
+    private function withOrder(string $orderBy, Closure $sorter): self
     {
-        if (!($this->sorter instanceof Noop)) {
+        if ($this->sorter instanceof Closure) {
             throw new UnsupportedQuery($this, 'This query is already ordered.');
         }
 
         return new self(
             $this->reference,
             $this->apiClient,
-            $this->filters,
-            $sorter
+            ['orderBy' => $orderBy, ...$this->queryParams],
+            $sorter,
         );
     }
 }

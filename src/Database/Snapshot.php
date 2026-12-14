@@ -67,11 +67,8 @@ final readonly class Snapshot
     public function getChild(string $path): self
     {
         $path = trim($path, '/');
-        $expression = '"'.str_replace('/', '"."', $path).'"';
 
-        $childValue = search($expression, $this->value);
-
-        return new self($this->reference->getChild($path), $childValue);
+        return new self($this->reference->getChild($path), $this->findChildValue($path));
     }
 
     /**
@@ -89,10 +86,7 @@ final readonly class Snapshot
      */
     public function hasChild(string $path): bool
     {
-        $path = trim($path, '/');
-        $expression = '"'.str_replace('/', '"."', $path).'"';
-
-        return search($expression, $this->value) !== null;
+        return $this->findChildValue(trim($path, '/')) !== null;
     }
 
     /**
@@ -122,5 +116,12 @@ final readonly class Snapshot
     public function getValue(): mixed
     {
         return $this->value;
+    }
+
+    private function findChildValue(string $path): mixed
+    {
+        $expression = '"'.str_replace('/', '"."', $path).'"';
+
+        return search($expression, $this->value);
     }
 }
