@@ -314,4 +314,46 @@ final class TemplateTest extends TestCase
                 ->conditionNames(),
         );
     }
+
+    public function testExplicitEmptyEtagIsPreserved(): void
+    {
+        $this->assertSame('', Template::fromArray([], '')->etag());
+    }
+
+    public function testMutatorsReturnNewInstancesAndSerializePopulatedSections(): void
+    {
+        $empty = Template::new();
+        $this->assertSame([
+            'conditions' => null,
+            'parameters' => null,
+            'parameterGroups' => null,
+        ], $empty->jsonSerialize());
+
+        $withCondition = $empty->withCondition(Condition::named('c1')->withExpression('true'));
+        $withParameter = $withCondition->withParameter(Parameter::named('p1', 'v1'));
+        $withGroup = $withParameter->withParameterGroup(ParameterGroup::named('g1'));
+
+        $this->assertNotSame($empty, $withCondition);
+        $this->assertSame([], $empty->conditions());
+        $this->assertNotSame($withCondition, $withParameter);
+        $this->assertSame([], $withCondition->parameters());
+        $this->assertNotSame($withParameter, $withGroup);
+        $this->assertSame([], $withParameter->parameterGroups());
+
+        $serialized = $withGroup->jsonSerialize();
+        $this->assertNotNull($serialized['conditions']);
+        $this->assertNotNull($serialized['parameters']);
+        $this->assertNotNull($serialized['parameterGroups']);
+
+        $withoutParameter = $withGroup->withRemovedParameter('p1');
+        $withoutGroup = $withoutParameter->withRemovedParameterGroup('g1');
+        $withoutCondition = $withoutGroup->withRemovedCondition('c1');
+
+        $this->assertNotSame($withGroup, $withoutParameter);
+        $this->assertArrayHasKey('p1', $withGroup->parameters());
+        $this->assertNotSame($withoutParameter, $withoutGroup);
+        $this->assertArrayHasKey('g1', $withoutParameter->parameterGroups());
+        $this->assertNotSame($withoutGroup, $withoutCondition);
+        $this->assertSame(['c1'], $withoutGroup->conditionNames());
+    }
 }

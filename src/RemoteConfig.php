@@ -46,9 +46,7 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
 
     public function publish(Template|array $template): string
     {
-        $template = $this->ensureTemplate($template);
-
-        $response = $this->client->publishTemplate($template);
+        $response = $this->client->publishTemplate($this->ensureTemplate($template));
         $publishedTemplate = $this->buildTemplateFromResponse($response);
         $etag = $response->getHeaderLine('ETag');
 
@@ -122,28 +120,20 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
      */
     private function ensureVersionNumber(Version|VersionNumber|int|string $value): VersionNumber
     {
-        if ($value instanceof VersionNumber) {
-            return $value;
-        }
-
-        if ($value instanceof Version) {
-            return $value->versionNumber();
-        }
-
-        return VersionNumber::fromValue($value);
+        return match (true) {
+            $value instanceof VersionNumber => $value,
+            $value instanceof Version => $value->versionNumber(),
+            default => VersionNumber::fromValue($value),
+        };
     }
 
     private function buildTemplateFromResponse(ResponseInterface $response): Template
     {
         $etag = $response->getHeaderLine('ETag');
 
-        if ($etag === '') {
-            $etag = '*';
-        }
-
         /** @var RemoteConfigTemplateShape $data */
         $data = Json::decode((string) $response->getBody(), true);
 
-        return Template::fromArray($data, $etag);
+        return Template::fromArray($data, $etag !== '' ? $etag : '*');
     }
 }

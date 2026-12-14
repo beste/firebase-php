@@ -56,42 +56,31 @@ class FindVersions
      */
     public static function fromArray(array $params): self
     {
-        $query = self::all();
+        $query = new self();
 
-        $value = $params['startingAt'] ?? $params['startTime'] ?? $params['since'] ?? null;
-        if ($value !== null) {
-            $query = $query->startingAt(DT::toUTCDateTimeImmutable($value));
+        $since = $params['startingAt'] ?? $params['startTime'] ?? $params['since'] ?? null;
+        if ($since !== null) {
+            $query->since = DT::toUTCDateTimeImmutable($since);
         }
 
-        $value = $params['endingAt'] ?? $params['endTime'] ?? $params['until'] ?? null;
-        if ($value !== null) {
-            $query = $query->endingAt(DT::toUTCDateTimeImmutable($value));
+        $until = $params['endingAt'] ?? $params['endTime'] ?? $params['until'] ?? null;
+        if ($until !== null) {
+            $query->until = DT::toUTCDateTimeImmutable($until);
         }
 
-        $value = $params['lastVersionBeing'] ?? $params['endVersionNumber'] ?? $params['up_to_version'] ?? null;
-        if ($value !== null) {
-            $versionNumber = $value instanceof VersionNumber ? $value : VersionNumber::fromValue($value);
-            $query = $query->upToVersion($versionNumber);
+        $upTo = $params['lastVersionBeing'] ?? $params['endVersionNumber'] ?? $params['up_to_version'] ?? null;
+        if ($upTo !== null) {
+            $query->upToVersion = $upTo instanceof VersionNumber ? $upTo : VersionNumber::fromValue($upTo);
         }
 
-        $value = $params['pageSize'] ?? $params['page_size'] ?? null;
-        if ($value !== null) {
-            $value = (int) $value;
-
-            if ($value >= 1) {
-                // We can't throw an exception here, although we shouldn't because of backward compatibility
-                $query = $query->withPageSize($value);
-            }
+        $pageSize = $params['pageSize'] ?? $params['page_size'] ?? null;
+        if ($pageSize !== null && (int) $pageSize >= 1) {
+            $query->pageSize = (int) $pageSize;
         }
 
-        $value = $params['limit'] ?? null;
-        if ($value !== null) {
-            $value = (int) $value;
-
-            if ($value >= 1) {
-                // We can't throw an exception here, although we shouldn't because of backward compatibility
-                $query = $query->withLimit($value);
-            }
+        $limit = $params['limit'] ?? null;
+        if ($limit !== null && (int) $limit >= 1) {
+            $query->limit = (int) $limit;
         }
 
         return $query;

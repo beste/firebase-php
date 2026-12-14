@@ -12,6 +12,7 @@ use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
 use function array_filter;
+use function in_array;
 
 /**
  * @internal
@@ -51,16 +52,7 @@ final readonly class ApiClient
      */
     public function validateTemplate(Template $template): ResponseInterface
     {
-        return $this->requestApi('PUT', 'remoteConfig', [
-            'headers' => [
-                'Content-Type' => 'application/json; UTF-8',
-                'If-Match' => $template->etag(),
-            ],
-            'query' => [
-                'validate_only' => 'true',
-            ],
-            'body' => Json::encode($template),
-        ]);
+        return $this->putTemplate($template, validateOnly: true);
     }
 
     /**
@@ -68,13 +60,7 @@ final readonly class ApiClient
      */
     public function publishTemplate(Template $template): ResponseInterface
     {
-        return $this->requestApi('PUT', 'remoteConfig', [
-            'headers' => [
-                'Content-Type' => 'application/json; UTF-8',
-                'If-Match' => $template->etag(),
-            ],
-            'body' => Json::encode($template),
-        ]);
+        return $this->putTemplate($template);
     }
 
     /**
@@ -84,26 +70,17 @@ final readonly class ApiClient
      */
     public function listVersions(FindVersions $query, ?string $nextPageToken = null): ResponseInterface
     {
-        $uri = $this->baseUri.':listVersions';
-
-        $since = $query->since();
-        $until = $query->until();
         $lastVersionNumber = $query->lastVersionNumber();
         $pageSize = $query->pageSize();
 
-        $since = $since?->format('Y-m-d\TH:i:s.v\Z');
-        $until = $until?->format('Y-m-d\TH:i:s.v\Z');
-        $lastVersionNumber = $lastVersionNumber instanceof VersionNumber ? (string) $lastVersionNumber : null;
-        $pageSize = $pageSize !== null ? (string) $pageSize : null;
-
-        return $this->requestApi('GET', $uri, [
+        return $this->requestApi('GET', $this->baseUri.':listVersions', [
             'query' => array_filter([
-                'startTime' => $since,
-                'endTime' => $until,
-                'endVersionNumber' => $lastVersionNumber,
-                'pageSize' => $pageSize,
+                'startTime' => $query->since()?->format('Y-m-d\TH:i:s.v\Z'),
+                'endTime' => $query->until()?->format('Y-m-d\TH:i:s.v\Z'),
+                'endVersionNumber' => $lastVersionNumber instanceof VersionNumber ? (string) $lastVersionNumber : null,
+                'pageSize' => $pageSize !== null ? (string) $pageSize : null,
                 'pageToken' => $nextPageToken,
-            ], fn(?string $value): bool => $value !== null),
+            ], static fn(?string $value): bool => $value !== null),
         ]);
     }
 
@@ -112,9 +89,7 @@ final readonly class ApiClient
      */
     public function rollbackToVersion(VersionNumber $versionNumber): ResponseInterface
     {
-        $uri = $this->baseUri.':rollback';
-
-        return $this->requestApi('POST', $uri, [
+        return $this->requestApi('POST', $this->baseUri.':rollback', [
             'json' => [
                 'version_number' => (string) $versionNumber,
             ],
@@ -122,15 +97,34 @@ final readonly class ApiClient
     }
 
     /**
+     * @throws RemoteConfigException
+     */
+    private function putTemplate(Template $template, bool $validateOnly = false): ResponseInterface
+    {
+        $options = [
+            'headers' => [
+                'Content-Type' => 'application/json; UTF-8',
+                'If-Match' => $template->etag(),
+            ],
+            'body' => Json::encode($template),
+        ];
+
+        if ($validateOnly) {
+            $options['query'] = ['validate_only' => 'true'];
+        }
+
+        return $this->requestApi('PUT', 'remoteConfig', $options);
+    }
+
+    /**
      * @param non-empty-string $method
      * @param non-empty-string $uri
-     * @param array<string, mixed>|null $options
+     * @param array<string, mixed> $options
      *
      * @throws RemoteConfigException
      */
-    private function requestApi(string $method, string $uri, ?array $options = null): ResponseInterface
+    private function requestApi(string $method, string $uri, array $options = []): ResponseInterface
     {
-        $options ??= [];
         $options['decode_content'] = 'gzip';
 
         try {
