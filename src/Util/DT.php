@@ -8,17 +8,16 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use Kreait\Firebase\Exception\InvalidArgumentException;
+use Stringable;
 use Throwable;
 
 use function ctype_digit;
 use function get_debug_type;
 use function is_bool;
-use function is_object;
 use function is_scalar;
-use function mb_strlen;
-use function method_exists;
 use function preg_match;
 use function sprintf;
+use function strlen;
 use function time;
 
 /**
@@ -28,46 +27,44 @@ final class DT
 {
     public static function toUTCDateTimeImmutable(mixed $value): DateTimeImmutable
     {
-        $tz = new DateTimeZone('UTC');
-        $now = time();
+        static $utc = null;
+        $utc ??= new DateTimeZone('UTC');
 
         if ($value instanceof DateTimeInterface) {
-            $result = DateTimeImmutable::createFromFormat('U.u', $value->format('U.u'));
-
-            if ($result instanceof DateTimeImmutable) {
-                return $result->setTimezone($tz);
-            }
+            return DateTimeImmutable::createFromInterface($value)->setTimezone($utc);
         }
 
         if ($value === null || $value === 0 || is_bool($value)) {
-            $value = '0';
+            return (new DateTimeImmutable('@0'))->setTimezone($utc);
         }
 
-        if (is_scalar($value) || (is_object($value) && method_exists($value, '__toString'))) {
-            $value = (string) $value;
-        } else {
+        if (!is_scalar($value) && !$value instanceof Stringable) {
             $type = get_debug_type($value);
 
             throw new InvalidArgumentException("This {$type} cannot be parsed to a DateTime value");
         }
 
+        $value = (string) $value;
+
         if (ctype_digit($value)) {
+            $now = time();
+            $length = strlen($value);
+
             // Seconds
-            if (($value === '0' || mb_strlen($value) === mb_strlen((string) $now))) {
+            if ($value === '0' || $length === strlen((string) $now)) {
                 $result = DateTimeImmutable::createFromFormat('U', $value);
 
                 if ($result instanceof DateTimeImmutable) {
-                    return $result->setTimezone($tz);
+                    return $result->setTimezone($utc);
                 }
             }
 
             // Milliseconds
-            if (mb_strlen($value) === mb_strlen((string) ($now * 1000))) {
-                $floatValue = (float) $value;
-                $result = DateTimeImmutable::createFromFormat('U.u', sprintf('%F', $floatValue / 1000));
+            if ($length === strlen((string) ($now * 1000))) {
+                $result = DateTimeImmutable::createFromFormat('U.u', sprintf('%F', (float) $value / 1000));
 
-                if ($result !== false) {
-                    return $result->setTimezone($tz);
+                if ($result instanceof DateTimeImmutable) {
+                    return $result->setTimezone($utc);
                 }
             }
         }
@@ -78,12 +75,12 @@ final class DT
             $result = DateTimeImmutable::createFromFormat('U.u', sprintf('%F', $timestamp));
 
             if ($result instanceof DateTimeImmutable) {
-                return $result->setTimezone($tz);
+                return $result->setTimezone($utc);
             }
         }
 
         try {
-            return (new DateTimeImmutable($value))->setTimezone($tz);
+            return (new DateTimeImmutable($value))->setTimezone($utc);
         } catch (Throwable $e) {
             throw new InvalidArgumentException($e->getMessage());
         }
