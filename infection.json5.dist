@@ -15,7 +15,7 @@
         "customPath": "tools/.phpstan/vendor/bin/phpstan"
     },
     "testFrameworkExtraArgs": "--testsuite=unit",
-    "minCoveredMsi": 78,
+    "minCoveredMsi": 84,
     "ignoreMsiWithNoMutations": true,
     "logs": {
         "text": "build/infection/infection.log",
