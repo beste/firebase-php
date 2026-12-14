@@ -6,30 +6,20 @@ namespace Kreait\Firebase\Auth;
 
 use Kreait\Firebase\Util;
 
-use function assert;
 use function http_build_query;
-use function str_replace;
-use function strtr;
 
 /**
  * @internal
  */
 final readonly class AuthResourceUrlBuilder
 {
-    private const string URL_FORMAT = 'https://identitytoolkit.googleapis.com/{version}{api}';
-
-    private const string EMULATOR_URL_FORMAT = 'http://{host}/identitytoolkit.googleapis.com/{version}{api}';
-
     private const string DEFAULT_API_VERSION = 'v1';
 
     /**
-     * @param non-empty-string $apiVersion
-     * @param non-empty-string $urlFormat
+     * @param non-empty-string $baseUrl
      */
-    private function __construct(
-        private string $apiVersion,
-        private string $urlFormat,
-    ) {
+    private function __construct(private string $baseUrl)
+    {
     }
 
     /**
@@ -37,14 +27,26 @@ final readonly class AuthResourceUrlBuilder
      */
     public static function create(?string $version = null): self
     {
-        $version ??= self::DEFAULT_API_VERSION;
-        $emulatorHost = Util::authEmulatorHost();
+        return new self(self::buildBaseUrl($version));
+    }
 
-        $urlFormat = $emulatorHost !== null
-            ? str_replace('{host}', $emulatorHost, self::EMULATOR_URL_FORMAT)
-            : self::URL_FORMAT;
+    /**
+     * @param non-empty-string $projectId
+     * @param non-empty-string|null $version
+     */
+    public static function forProject(string $projectId, ?string $version = null): self
+    {
+        return new self(self::buildBaseUrl($version).'/projects/'.$projectId);
+    }
 
-        return new self($version, $urlFormat);
+    /**
+     * @param non-empty-string $projectId
+     * @param non-empty-string $tenantId
+     * @param non-empty-string|null $version
+     */
+    public static function forProjectAndTenant(string $projectId, string $tenantId, ?string $version = null): self
+    {
+        return new self(self::buildBaseUrl($version).'/projects/'.$projectId.'/tenants/'.$tenantId);
     }
 
     /**
@@ -55,18 +57,29 @@ final readonly class AuthResourceUrlBuilder
      */
     public function getUrl(?string $api = null, ?array $params = null): string
     {
-        $api ??= '';
+        $url = $this->baseUrl.($api ?? '');
 
-        $url = strtr($this->urlFormat, [
-            '{version}' => $this->apiVersion,
-            '{api}' => $api,
-        ]);
-        assert($url !== '');
-
-        if ($params !== null) {
+        if ($params !== null && $params !== []) {
             $url .= '?'.http_build_query($params);
         }
 
         return $url;
+    }
+
+    /**
+     * @param non-empty-string|null $version
+     *
+     * @return non-empty-string
+     */
+    private static function buildBaseUrl(?string $version): string
+    {
+        $version ??= self::DEFAULT_API_VERSION;
+        $emulatorHost = Util::authEmulatorHost();
+
+        if ($emulatorHost !== null) {
+            return "http://{$emulatorHost}/identitytoolkit.googleapis.com/{$version}";
+        }
+
+        return "https://identitytoolkit.googleapis.com/{$version}";
     }
 }

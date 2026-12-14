@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace Kreait\Firebase\Auth\CreateSessionCookie;
 
 use Beste\Json;
-use InvalidArgumentException;
 use Kreait\Firebase\Auth\CreateSessionCookie;
 use Kreait\Firebase\Exception\AuthException;
 use Kreait\Firebase\Exception\RuntimeException;
 use Psr\Http\Message\ResponseInterface;
 use SensitiveParameter;
 use Throwable;
+use UnexpectedValueException;
 
 final class FailedToCreateSessionCookie extends RuntimeException implements AuthException
 {
@@ -35,7 +35,7 @@ final class FailedToCreateSessionCookie extends RuntimeException implements Auth
 
         try {
             $message = Json::decode((string) $response->getBody(), true)['error']['message'] ?? $fallbackMessage;
-        } catch (InvalidArgumentException) {
+        } catch (UnexpectedValueException) {
             $message = $fallbackMessage;
         }
 

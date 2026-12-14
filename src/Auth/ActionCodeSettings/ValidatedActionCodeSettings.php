@@ -13,7 +13,7 @@ use Stringable;
 use function array_filter;
 use function is_bool;
 use function is_string;
-use function mb_strtolower;
+use function strtolower;
 
 /**
  * @internal
@@ -60,41 +60,15 @@ final class ValidatedActionCodeSettings implements ActionCodeSettings
         $settings = array_filter($settings, static fn(mixed $value): bool => $value !== null);
 
         foreach ($settings as $key => $value) {
-            switch (mb_strtolower($key)) {
-                case 'continueurl':
-                case 'url':
-                    $instance->continueUrl = Utils::uriFor(self::ensureNonEmptyString($value));
-
-                    break;
-
-                case 'handlecodeinapp':
-                    $instance->canHandleCodeInApp = (bool) $value;
-
-                    break;
-
-                case 'androidpackagename':
-                    $instance->androidPackageName = self::ensureNonEmptyString($value);
-
-                    break;
-
-                case 'androidminimumversion':
-                    $instance->androidMinimumVersion = self::ensureNonEmptyString($value);
-
-                    break;
-
-                case 'androidinstallapp':
-                    $instance->androidInstallApp = (bool) $value;
-
-                    break;
-
-                case 'iosbundleid':
-                    $instance->iOSBundleId = self::ensureNonEmptyString($value);
-
-                    break;
-
-                default:
-                    throw new InvalidArgumentException("Unsupported action code setting '{$key}'");
-            }
+            match (strtolower($key)) {
+                'continueurl', 'url' => $instance->continueUrl = Utils::uriFor(self::ensureNonEmptyString($value)),
+                'handlecodeinapp' => $instance->canHandleCodeInApp = (bool) $value,
+                'androidpackagename' => $instance->androidPackageName = self::ensureNonEmptyString($value),
+                'androidminimumversion' => $instance->androidMinimumVersion = self::ensureNonEmptyString($value),
+                'androidinstallapp' => $instance->androidInstallApp = (bool) $value,
+                'iosbundleid' => $instance->iOSBundleId = self::ensureNonEmptyString($value),
+                default => throw new InvalidArgumentException("Unsupported action code setting '{$key}'"),
+            };
         }
 
         return $instance;

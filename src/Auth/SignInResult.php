@@ -52,11 +52,10 @@ final class SignInResult
      */
     private ?string $tenantId = null;
 
-    private readonly Parser $parser;
+    private ?UnencryptedToken $parsedIdToken = null;
 
     private function __construct()
     {
-        $this->parser = new Parser(new JoseEncoder());
     }
 
     /**
@@ -97,10 +96,9 @@ final class SignInResult
             return $this->firebaseUserId;
         }
 
-        if ($this->idToken !== null) {
-            $idToken = $this->parser->parse($this->idToken);
-            assert($idToken instanceof UnencryptedToken);
+        $idToken = $this->parsedIdToken();
 
+        if ($idToken instanceof UnencryptedToken) {
             foreach (['sub', 'localId', 'user_id'] as $claim) {
                 $uid = $idToken->claims()->get($claim, false);
                 if (is_string($uid) && $uid !== '') {
@@ -126,10 +124,9 @@ final class SignInResult
             return $this->tenantId;
         }
 
-        if ($this->idToken !== null) {
-            $idToken = $this->parser->parse($this->idToken);
-            assert($idToken instanceof UnencryptedToken);
+        $idToken = $this->parsedIdToken();
 
+        if ($idToken instanceof UnencryptedToken) {
             $firebaseClaims = $idToken->claims()->get('firebase', new stdClass());
 
             if (is_object($firebaseClaims) && property_exists($firebaseClaims, 'tenant')) {
@@ -188,5 +185,20 @@ final class SignInResult
             'refresh_token' => $this->refreshToken,
             'expires_in' => $this->ttl,
         ];
+    }
+
+    private function parsedIdToken(): ?UnencryptedToken
+    {
+        if ($this->idToken === null) {
+            return null;
+        }
+
+        if (!($this->parsedIdToken instanceof UnencryptedToken)) {
+            $parsed = (new Parser(new JoseEncoder()))->parse($this->idToken);
+            assert($parsed instanceof UnencryptedToken);
+            $this->parsedIdToken = $parsed;
+        }
+
+        return $this->parsedIdToken;
     }
 }

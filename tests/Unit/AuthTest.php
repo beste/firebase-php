@@ -7,13 +7,17 @@ namespace Kreait\Firebase\Tests\Unit;
 use Beste\Clock\FrozenClock;
 use Beste\Json;
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Kreait\Firebase\Auth;
+use Kreait\Firebase\Auth\ActionCodeSettings\ValidatedActionCodeSettings;
 use Kreait\Firebase\Auth\ApiClient;
 use Kreait\Firebase\Auth\CreateActionLink\FailedToCreateActionLink;
+use Kreait\Firebase\Auth\CreateSessionCookie\FailedToCreateSessionCookie;
 use Kreait\Firebase\Auth\Event\CustomUserClaimsChanged;
 use Kreait\Firebase\Auth\Event\EmailActionLinkSent;
 use Kreait\Firebase\Auth\Event\RefreshTokensRevoked;
@@ -23,15 +27,21 @@ use Kreait\Firebase\Auth\Event\UsersDeleted;
 use Kreait\Firebase\Auth\Event\UserUpdated;
 use Kreait\Firebase\Auth\SendActionLink\FailedToSendActionLink;
 use Kreait\Firebase\Auth\SignIn\GuzzleHandler;
+use Kreait\Firebase\Auth\UserQuery;
+use Kreait\Firebase\Exception\Auth\AuthError;
 use Kreait\Firebase\Exception\Auth\UserNotFound;
 use Kreait\Firebase\Exception\AuthApiExceptionConverter;
 use Kreait\Firebase\Http\ErrorResponseParser;
 use Kreait\Firebase\JWT\IdTokenVerifier;
 use Kreait\Firebase\JWT\SessionCookieVerifier;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\RequestInterface;
+use UnexpectedValueException;
 
+use function array_keys;
+use function count;
 use function iterator_to_array;
 use function parse_str;
 
@@ -179,6 +189,89 @@ final class AuthTest extends TestCase
         }
     }
 
+    public function testUserQuerySendsTheFilterToTheSelectedTenant(): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth('tenant-1', [
+            new Response(200, [], '{"userInfo":[{"localId":"u1","createdAt":"0"}]}'),
+        ], $requests);
+
+        $query = UserQuery::all()->withFilter(UserQuery::FILTER_EMAIL, 'user@example.com')->withOffset(0);
+        $users = $auth->queryUsers($query);
+
+        $this->assertSame('u1', $users['u1']->uid);
+        $this->assertStringEndsWith('/projects/project-id/tenants/tenant-1/accounts:query', $requests[0]->getUri()->getPath());
+        $body = Json::decode((string) $requests[0]->getBody(), true);
+        $this->assertTrue($body['returnUserInfo']);
+        $this->assertSame(0, $body['offset']);
+        $this->assertSame(['email' => 'user@example.com'], $body['expression']);
+    }
+
+    #[TestWith(['{}'])]
+    #[TestWith(['{"email":""}'])]
+    public function testPasswordResetCodeRequiresANonEmptyEmail(string $body): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [new Response(200, [], $body)], $requests);
+
+        $this->expectException(AuthError::class);
+        $auth->verifyPasswordResetCode('code');
+    }
+
+    public function testMissingPasswordResetLinkIsAnErrorEvenOnHttpSuccess(): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [new Response(200, [], '{}')], $requests);
+
+        $this->expectException(FailedToCreateActionLink::class);
+        $auth->getPasswordResetLink('user@example.com');
+    }
+
+    #[TestWith([200, 'Unable to parse the response data'])]
+    #[TestWith([502, 'Failed to create action link'])]
+    public function testMalformedJsonWhenCreatingAnActionLink(int $status, string $message): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [new Response($status, [], '<html>Bad Gateway</html>')], $requests);
+
+        $this->expectException(FailedToCreateActionLink::class);
+        $this->expectExceptionMessage($message);
+        $auth->getPasswordResetLink('user@example.com');
+    }
+
+    #[TestWith([200, 'Unable to parse the response data'])]
+    #[TestWith([502, 'Failed to create session cookie'])]
+    public function testMalformedJsonWhenCreatingASessionCookie(int $status, string $message): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [new Response($status, [], '<html>Bad Gateway</html>')], $requests);
+
+        $this->expectException(FailedToCreateSessionCookie::class);
+        $this->expectExceptionMessage($message);
+        $auth->createSessionCookie('id-token', 3600);
+    }
+
+    public function testCreatingAndSendingActionLinksPreserveTheConnectionError(): void
+    {
+        $requests = [];
+        $failure = new ConnectException('offline', new Request('POST', '/accounts:sendOobCode'));
+        $auth = $this->createRecordingAuth(null, [$failure, $failure], $requests);
+
+        try {
+            $auth->getPasswordResetLink('user@example.com');
+            $this->fail('Expected FailedToCreateActionLink.');
+        } catch (FailedToCreateActionLink $e) {
+            $this->assertSame($failure, $e->getPrevious());
+        }
+
+        try {
+            $auth->sendPasswordResetLink('user@example.com');
+            $this->fail('Expected FailedToSendActionLink.');
+        } catch (FailedToSendActionLink $e) {
+            $this->assertSame($failure, $e->getPrevious());
+        }
+    }
+
     public function testListUsersClampsBatchSizeAndIdpSignInSendsParameters(): void
     {
         /** @var list<RequestInterface> $requests */
@@ -226,9 +319,130 @@ final class AuthTest extends TestCase
         ], $idTokenPostBody);
     }
 
+    public function testApiRequestsSendExpectedUrlsHeadersAndPayloads(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [
+            // createUser + getUser
+            new Response(200, [], '{"localId":"u1"}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"0"}]}'),
+            // getUsers
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"0"},{"localId":"u2","createdAt":"0"}]}'),
+            // getUserByEmail
+            new Response(200, [], '{"users":[{"localId":"u1","email":"a@example.com","createdAt":"0"}]}'),
+            // getUserByPhoneNumber
+            new Response(200, [], '{"users":[{"localId":"u1","phoneNumber":"+1234567890","createdAt":"0"}]}'),
+            // listUsers default maxResults + pagination
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"0"}],"nextPageToken":"tok2"}'),
+            new Response(200, [], '{"users":[{"localId":"u2","createdAt":"0"}]}'),
+            // deleteUser
+            new Response(200, [], '{}'),
+            // deleteUsers (default force=false)
+            new Response(200, [], '{}'),
+            // revokeRefreshTokens
+            new Response(200, [], '{}'),
+            // unlinkProvider + getUser
+            new Response(200, [], '{"localId":"u1"}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"0"}]}'),
+            // getEmailActionLink
+            new Response(200, [], '{"oobLink":"https://example.com/oob"}'),
+            // sendEmailActionLink
+            new Response(200, [], '{}'),
+            // createSessionCookie success
+            new Response(200, [], '{"sessionCookie":"cookie-val"}'),
+            // createSessionCookie connection error
+            new ConnectException('offline', new Request('POST', 'https://example.com')),
+            // signInWithIdpAccessToken & signInWithIdpIdToken trim redirectUrl
+            new Response(200, [], '{"idToken":"id1","localId":"u1"}'),
+            new Response(200, [], '{"idToken":"id2","localId":"u2"}'),
+        ], $requests);
+
+        $auth->createUser(['displayName' => 'Jane']);
+        $this->assertSame(['displayName' => 'Jane', 'targetProjectId' => 'project-id'], Json::decode((string) $requests[0]->getBody(), true));
+        $this->assertSame(['localId' => ['u1']], Json::decode((string) $requests[1]->getBody(), true));
+
+        $users = $auth->getUsers(['u1', 'u2']);
+        $this->assertSame(['u1', 'u2'], array_keys($users));
+        $this->assertSame(['localId' => ['u1', 'u2']], Json::decode((string) $requests[2]->getBody(), true));
+
+        $auth->getUserByEmail('a@example.com');
+        $this->assertSame(['email' => ['a@example.com']], Json::decode((string) $requests[3]->getBody(), true));
+
+        $auth->getUserByPhoneNumber('+1234567890');
+        $this->assertSame(['phoneNumber' => ['+1234567890']], Json::decode((string) $requests[4]->getBody(), true));
+
+        $listed = iterator_to_array($auth->listUsers());
+        $this->assertCount(2, $listed);
+        parse_str($requests[5]->getUri()->getQuery(), $page1Query);
+        $this->assertSame(['maxResults' => '1000'], $page1Query);
+        parse_str($requests[6]->getUri()->getQuery(), $page2Query);
+        $this->assertSame(['maxResults' => '1000', 'nextPageToken' => 'tok2'], $page2Query);
+
+        $auth->deleteUser('u1');
+        $this->assertSame(['localId' => 'u1'], Json::decode((string) $requests[7]->getBody(), true));
+
+        $auth->deleteUsers(['u1', 'u2']);
+        $this->assertSame(['localIds' => ['u1', 'u2'], 'force' => false], Json::decode((string) $requests[8]->getBody(), true));
+
+        $auth->revokeRefreshTokens('u1');
+        $revokeBody = Json::decode((string) $requests[9]->getBody(), true);
+        $this->assertSame('u1', $revokeBody['localId'] ?? null);
+        $this->assertIsString($revokeBody['validSince'] ?? null);
+
+        $auth->unlinkProvider('u1', 'google.com');
+        $this->assertSame(
+            ['localId' => 'u1', 'deleteProvider' => ['google.com']],
+            Json::decode((string) $requests[10]->getBody(), true),
+        );
+
+        $settings = ValidatedActionCodeSettings::fromArray(['url' => 'https://example.com/continue']);
+        $link = $auth->getPasswordResetLink('a@example.com', $settings, 'fr');
+        $this->assertSame('https://example.com/oob', $link);
+        $this->assertSame('fr', $requests[12]->getHeaderLine('X-Firebase-Locale'));
+        $this->assertSame('application/json; charset=UTF-8', $requests[12]->getHeaderLine('Content-Type'));
+        $createLinkBody = Json::decode((string) $requests[12]->getBody(), true);
+        $this->assertSame('PASSWORD_RESET', $createLinkBody['requestType'] ?? null);
+        $this->assertTrue($createLinkBody['returnOobLink'] ?? null);
+        $this->assertSame('https://example.com/continue', $createLinkBody['continueUrl']);
+
+        $auth->sendPasswordResetLink('a@example.com', null, 'de');
+        $this->assertSame('de', $requests[13]->getHeaderLine('X-Firebase-Locale'));
+        $sendLinkBody = Json::decode((string) $requests[13]->getBody(), true);
+        $this->assertSame('PASSWORD_RESET', $sendLinkBody['requestType'] ?? null);
+
+        $cookie = $auth->createSessionCookie('id-token-1', 3600);
+        $this->assertSame('cookie-val', $cookie);
+        $this->assertSame(
+            ['idToken' => 'id-token-1', 'validDuration' => 3600],
+            Json::decode((string) $requests[14]->getBody(), true),
+        );
+
+        try {
+            $auth->createSessionCookie('id-token-2', 3600);
+            $this->fail('Expected FailedToCreateSessionCookie.');
+        } catch (FailedToCreateSessionCookie $e) {
+            $this->assertSame(0, $e->getCode());
+        }
+
+        $auth->signInWithIdpAccessToken('google.com', 'at', '  http://cb  ');
+        $this->assertSame('http://cb', Json::decode((string) $requests[16]->getBody(), true)['requestUri'] ?? null);
+
+        $auth->signInWithIdpIdToken('google.com', 'idt', '  http://cb  ');
+        $this->assertSame('http://cb', Json::decode((string) $requests[17]->getBody(), true)['requestUri'] ?? null);
+
+        $countBeforeInvalidUtf8 = count($requests);
+        try {
+            $auth->createUser(['displayName' => "\xFF"]);
+            $this->fail('Expected UnexpectedValueException.');
+        } catch (UnexpectedValueException) {
+            $this->assertCount($countBeforeInvalidUtf8, $requests);
+        }
+    }
+
     /**
      * @param non-empty-string|null $tenantId
-     * @param list<Response> $responses
+     * @param list<Response|ConnectException> $responses
      * @param list<RequestInterface> $requests
      */
     private function createRecordingAuth(?string $tenantId, array $responses, array &$requests): Auth

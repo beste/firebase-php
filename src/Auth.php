@@ -61,7 +61,7 @@ use function array_fill_keys;
 use function array_map;
 use function assert;
 use function is_string;
-use function mb_strtolower;
+use function strtolower;
 use function trim;
 
 /**
@@ -297,14 +297,7 @@ final readonly class Auth implements Contract\Auth
     public function getEmailActionLink(string $type, string $email, ActionCodeSettings|array|null $actionCodeSettings = null, ?string $locale = null): string
     {
         $email = Email::fromString($email)->value;
-
-        if ($actionCodeSettings === null) {
-            $actionCodeSettings = ValidatedActionCodeSettings::empty();
-        } else {
-            $actionCodeSettings = $actionCodeSettings instanceof ActionCodeSettings
-                ? $actionCodeSettings
-                : ValidatedActionCodeSettings::fromArray($actionCodeSettings);
-        }
+        $actionCodeSettings = $this->normalizeActionCodeSettings($actionCodeSettings);
 
         return $this->client->getEmailActionLink($type, $email, $actionCodeSettings, $locale);
     }
@@ -312,27 +305,15 @@ final readonly class Auth implements Contract\Auth
     public function sendEmailActionLink(string $type, string $email, ActionCodeSettings|array|null $actionCodeSettings = null, ?string $locale = null): void
     {
         $email = Email::fromString($email)->value;
-
-        if ($actionCodeSettings === null) {
-            $actionCodeSettings = ValidatedActionCodeSettings::empty();
-        } else {
-            $actionCodeSettings = $actionCodeSettings instanceof ActionCodeSettings
-                ? $actionCodeSettings
-                : ValidatedActionCodeSettings::fromArray($actionCodeSettings);
-        }
+        $actionCodeSettings = $this->normalizeActionCodeSettings($actionCodeSettings);
 
         $idToken = null;
 
-        if (mb_strtolower($type) === 'verify_email') {
+        if (strtolower($type) === 'verify_email') {
             // The Firebase API expects an ID token for the user belonging to this email address
             // see https://github.com/firebase/firebase-js-sdk/issues/1958
             try {
                 $user = $this->getUserByEmail($email);
-            } catch (Throwable $e) {
-                throw new FailedToSendActionLink(message: $e->getMessage(), previous: $e);
-            }
-
-            try {
                 $signInResult = $this->signInAsUser($user);
             } catch (Throwable $e) {
                 throw new FailedToSendActionLink(message: $e->getMessage(), previous: $e);
@@ -502,28 +483,13 @@ final readonly class Auth implements Contract\Auth
 
     public function verifyPasswordResetCode(#[SensitiveParameter] string $oobCode): string
     {
-        $response = $this->client->verifyPasswordResetCode($oobCode);
-        $responseData = Json::decode((string) $response->getBody(), true);
-
-        if (!array_key_exists('email', $responseData) || $responseData['email'] === '') {
-            throw new AuthError('Expected API response to contain a field "email" being a non-empty string, got: '.gettype($responseData));
-        }
-
-        return $responseData['email'];
+        return $this->extractEmailFromResponse($this->client->verifyPasswordResetCode($oobCode));
     }
 
     public function confirmPasswordReset(#[SensitiveParameter] string $oobCode, #[SensitiveParameter] string $newPassword, bool $invalidatePreviousSessions = true): string
     {
         $newPassword = ClearTextPassword::fromString($newPassword)->value;
-
-        $response = $this->client->confirmPasswordReset($oobCode, $newPassword);
-        $responseData = Json::decode((string) $response->getBody(), true);
-
-        if (!array_key_exists('email', $responseData) || $responseData['email'] === '') {
-            throw new AuthError('Expected API response to contain a field "email" being a non-empty string, got: '.gettype($responseData));
-        }
-
-        $email = $responseData['email'];
+        $email = $this->extractEmailFromResponse($this->client->confirmPasswordReset($oobCode, $newPassword));
 
         if ($invalidatePreviousSessions) {
             $this->revokeRefreshTokens($this->getUserByEmail($email)->uid);
@@ -708,6 +674,32 @@ final readonly class Auth implements Contract\Auth
         }
 
         return $tokenAuthenticatedAt->getTimestamp() < $validSince->getTimestamp();
+    }
+
+    /**
+     * @param ActionCodeSettings|array<non-empty-string, mixed>|null $actionCodeSettings
+     */
+    private function normalizeActionCodeSettings(ActionCodeSettings|array|null $actionCodeSettings): ActionCodeSettings
+    {
+        return match (true) {
+            $actionCodeSettings === null => ValidatedActionCodeSettings::empty(),
+            $actionCodeSettings instanceof ActionCodeSettings => $actionCodeSettings,
+            default => ValidatedActionCodeSettings::fromArray($actionCodeSettings),
+        };
+    }
+
+    /**
+     * @return non-empty-string
+     */
+    private function extractEmailFromResponse(ResponseInterface $response): string
+    {
+        $responseData = Json::decode((string) $response->getBody(), true);
+
+        if (!array_key_exists('email', $responseData) || $responseData['email'] === '') {
+            throw new AuthError('Expected API response to contain a field "email" being a non-empty string, got: '.gettype($responseData));
+        }
+
+        return $responseData['email'];
     }
 
     private function getFirstUserRecordFromUserListResponse(ResponseInterface $response): ?UserRecord

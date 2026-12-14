@@ -85,9 +85,8 @@ final readonly class UserRecord
             ? Json::decode($data['customAttributes'], true)
             : [];
 
-        $providerUserInfo = array_key_exists('providerUserInfo', $data)
-            ? self::userInfoFromResponseData($data)
-            : [];
+        $providerUserInfo = array_map(UserInfo::fromResponseData(...), $data['providerUserInfo'] ?? []);
+        $firstMfaInfo = $data['mfaInfo'][0] ?? null;
 
         return new self(
             $data['localId'],
@@ -97,58 +96,14 @@ final readonly class UserRecord
             $data['phoneNumber'] ?? null,
             $data['photoUrl'] ?? null,
             $data['disabled'] ?? false,
-            self::userMetaDataFromResponseData($data),
+            UserMetaData::fromResponseData($data),
             $providerUserInfo,
-            self::mfaInfoFromResponseData($data),
+            $firstMfaInfo !== null ? MfaInfo::fromResponseData($firstMfaInfo) : null,
             $data['passwordHash'] ?? null,
             $data['salt'] ?? null,
             $customClaims,
             $data['tenantId'] ?? null,
             $validSince,
         );
-    }
-
-    /**
-     * @param UserMetadataResponseShape $data
-     */
-    private static function userMetaDataFromResponseData(array $data): UserMetaData
-    {
-        return UserMetaData::fromResponseData($data);
-    }
-
-    /**
-     * @param UserRecordResponseShape $data
-     */
-    private static function mfaInfoFromResponseData(array $data): ?MfaInfo
-    {
-        $mfaInfo = $data['mfaInfo'] ?? null;
-
-        if ($mfaInfo === null) {
-            return null;
-        }
-
-        $firstItem = array_shift($mfaInfo);
-
-        if ($firstItem === null) {
-            return null;
-        }
-
-        return MfaInfo::fromResponseData($firstItem);
-    }
-
-    /**
-     * @param UserRecordResponseShape $data
-     *
-     * @return list<UserInfo>
-     */
-    private static function userInfoFromResponseData(array $data): array
-    {
-        $userInfo = $data['providerUserInfo'] ?? null;
-
-        if (is_array($userInfo)) {
-            return array_map(UserInfo::fromResponseData(...), $userInfo);
-        }
-
-        return [];
     }
 }

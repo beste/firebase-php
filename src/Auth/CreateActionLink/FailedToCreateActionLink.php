@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Kreait\Firebase\Auth\CreateActionLink;
 
 use Beste\Json;
-use InvalidArgumentException;
 use Kreait\Firebase\Auth\CreateActionLink;
 use Kreait\Firebase\Exception\AuthException;
 use Kreait\Firebase\Exception\RuntimeException;
 use Psr\Http\Message\ResponseInterface;
+use UnexpectedValueException;
 
 final class FailedToCreateActionLink extends RuntimeException implements AuthException
 {
@@ -23,7 +23,7 @@ final class FailedToCreateActionLink extends RuntimeException implements AuthExc
 
         try {
             $message = Json::decode((string) $response->getBody(), true)['error']['message'] ?? $fallbackMessage;
-        } catch (InvalidArgumentException) {
+        } catch (UnexpectedValueException) {
             $message = $fallbackMessage;
         }
 
