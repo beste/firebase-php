@@ -44,17 +44,12 @@ final readonly class ApiClient
     public function getWithETag(string $path): array
     {
         $response = $this->requestApi('GET', $path, [
-            'headers' => [
-                'X-Firebase-ETag' => 'true',
-            ],
+            'headers' => ['X-Firebase-ETag' => 'true'],
         ]);
 
-        $value = Json::decode((string) $response->getBody(), true);
-        $etag = $response->getHeaderLine('ETag');
-
         return [
-            'value' => $value,
-            'etag' => $etag,
+            'value' => Json::decode((string) $response->getBody(), true),
+            'etag' => $response->getHeaderLine('ETag'),
         ];
     }
 
@@ -74,9 +69,7 @@ final readonly class ApiClient
     public function setWithEtag(string $path, mixed $value, string $etag): mixed
     {
         $response = $this->requestApi('PUT', $path, [
-            'headers' => [
-                'if-match' => $etag,
-            ],
+            'headers' => ['if-match' => $etag],
             'json' => $value,
         ]);
 
@@ -89,9 +82,7 @@ final readonly class ApiClient
     public function removeWithEtag(string $path, string $etag): void
     {
         $this->requestApi('DELETE', $path, [
-            'headers' => [
-                'if-match' => $etag,
-            ],
+            'headers' => ['if-match' => $etag],
         ]);
     }
 

@@ -24,15 +24,8 @@ use function str_replace;
 use function uasort;
 
 /**
- * A Query sorts and filters the data at a database location so only a subset of the child data is included.
- * This can be used to order a collection of data by some attribute (e.g. height of dinosaurs) as well as
- * to restrict a large list of items (e.g. chat messages) down to a number suitable for synchronizing
- * to the client. Queries are created by chaining together one or more of the filter methods
- * defined here.
- *
- * Just as with a Reference, you can receive data from a Query by using the
- * {@see getSnapshot()} or {@see getValue()} method. You will only receive
- * Snapshots for the subset of the data that matches your query.
+ * Filter and sort a reference's children. Only one orderBy method can be used per query.
+ * Read the result with getSnapshot() or getValue().
  */
 final readonly class Query implements Stringable
 {
@@ -109,10 +102,7 @@ final readonly class Query implements Stringable
     }
 
     /**
-     * Creates a Query with the specified ending point.
-     *
-     * The ending point is inclusive, so children with exactly
-     * the specified value will be included in the query.
+     * Include children up to and including the given value.
      */
     public function endAt(float|bool|int|string $value): self
     {
@@ -168,10 +158,7 @@ final readonly class Query implements Stringable
     }
 
     /**
-     * Generates a new Query object ordered by the specified child key.
-     *
-     * Queries can only order by one key at a time. Calling orderBy*() multiple times on
-     * the same query is an error.
+     * Sort by the value at a relative child path.
      *
      * @throws UnsupportedQuery if the query is already ordered
      */
@@ -190,12 +177,7 @@ final readonly class Query implements Stringable
     }
 
     /**
-     * Generates a new Query object ordered by key.
-     *
-     * Sorts the results of a query by their ascending key value.
-     *
-     * Queries can only order by one key at a time. Calling orderBy*() multiple times on
-     * the same query is an error.
+     * Sort children by key.
      *
      * @throws UnsupportedQuery if the query is already ordered
      */
@@ -209,13 +191,7 @@ final readonly class Query implements Stringable
     }
 
     /**
-     * Generates a new Query object ordered by child values.
-     *
-     * If the children of a query are all scalar values (numbers or strings), you can order the results
-     * by their (ascending) values.
-     *
-     * Queries can only order by one key at a time. Calling orderBy*() multiple times on
-     * the same query is an error.
+     * Sort scalar children by value.
      *
      * @throws UnsupportedQuery if the query is already ordered
      */
@@ -229,12 +205,7 @@ final readonly class Query implements Stringable
     }
 
     /**
-     * This is an advanced feature, designed to help you work with large datasets without needing to download
-     * everything. Set this to true to limit the depth of the data returned at a location. If the data at
-     * the location is a JSON primitive (string, number or boolean), its value will simply be returned.
-     *
-     * If the data snapshot at the location is a JSON object, the values for each key will be
-     * truncated to true.
+     * Return child keys with true as each value. Scalar values are returned unchanged.
      *
      * @see https://firebase.google.com/docs/reference/rest/database/#section-param-shallow
      */
@@ -244,14 +215,7 @@ final readonly class Query implements Stringable
     }
 
     /**
-     * Returns the absolute URL for this location.
-     *
-     * This method returns a URL that is ready to be put into a browser, curl command, or a
-     * {@see Database::getReferenceFromUrl()} call. Since all of those expect the URL
-     * to be url-encoded, toString() returns an encoded URL.
-     *
-     * Append '.json' to the URL when typed into a browser to download JSON formatted data.
-     * If the location is secured (not publicly readable) you will get a permission-denied error.
+     * Returns the encoded URL. Append '.json' to read it through the REST API.
      */
     public function getUri(): UriInterface
     {
@@ -280,12 +244,7 @@ final readonly class Query implements Stringable
         $queryParams = $this->queryParams;
         $queryParams[$key] = $value;
 
-        return new self(
-            $this->reference,
-            $this->apiClient,
-            $queryParams,
-            $this->sorter,
-        );
+        return new self($this->reference, $this->apiClient, $queryParams, $this->sorter);
     }
 
     /**
