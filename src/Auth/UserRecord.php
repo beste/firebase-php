@@ -6,10 +6,15 @@ namespace Kreait\Firebase\Auth;
 
 use Beste\Json;
 use DateTimeImmutable;
+use Kreait\Firebase\Exception\Auth\AuthError;
 use Kreait\Firebase\Util\DT;
+use stdClass;
+use UnexpectedValueException;
 
 use function array_key_exists;
 use function array_map;
+use function is_int;
+use function is_string;
 
 /**
  * @phpstan-import-type ProviderUserInfoResponseShape from UserInfo
@@ -48,7 +53,7 @@ final readonly class UserRecord
      * @param list<UserInfo> $providerData
      * @param non-empty-string|null $passwordHash
      * @param non-empty-string|null $passwordSalt
-     * @param array<non-empty-string, mixed> $customClaims
+     * @param array<int|non-empty-string, mixed> $customClaims
      * @param non-empty-string|null $tenantId
      */
     public function __construct(
@@ -73,23 +78,52 @@ final readonly class UserRecord
     /**
      * @internal
      *
-     * @param UserRecordResponseShape $data
+     * @param array<mixed> $data
      */
     public static function fromResponseData(array $data): self
     {
+        $localId = $data['localId'] ?? null;
+
+        if (!is_string($localId) || $localId === '') {
+            throw new AuthError('Expected user record to contain a non-empty string "localId".');
+        }
+
+        $createdAt = $data['createdAt'] ?? null;
+
+        if ((!is_string($createdAt) && !is_int($createdAt)) || (string) $createdAt === '') {
+            throw new AuthError('Expected user record to contain a non-empty "createdAt" value.');
+        }
+
         $validSince = array_key_exists('validSince', $data)
             ? DT::toUTCDateTimeImmutable($data['validSince'])
             : null;
 
-        $customClaims = array_key_exists('customAttributes', $data)
-            ? Json::decode($data['customAttributes'], true)
-            : [];
+        if (array_key_exists('customAttributes', $data)) {
+            if (!is_string($data['customAttributes'])) {
+                throw new AuthError('Expected customAttributes to be a JSON string.');
+            }
 
+            try {
+                $decodedClaims = Json::decode($data['customAttributes'], false);
+            } catch (UnexpectedValueException $e) {
+                throw new AuthError('Unable to parse customAttributes: '.$e->getMessage(), previous: $e);
+            }
+
+            if (!($decodedClaims instanceof stdClass)) {
+                throw new AuthError('Expected customAttributes to decode to a JSON object.');
+            }
+
+            $customClaims = Json::decode($data['customAttributes'], true);
+        } else {
+            $customClaims = [];
+        }
+
+        /** @var UserRecordResponseShape $data */
         $providerUserInfo = array_map(UserInfo::fromResponseData(...), $data['providerUserInfo'] ?? []);
         $firstMfaInfo = $data['mfaInfo'][0] ?? null;
 
         return new self(
-            $data['localId'],
+            $localId,
             $data['email'] ?? null,
             $data['emailVerified'] ?? false,
             $data['displayName'] ?? null,

@@ -8,6 +8,7 @@ use Beste\Json;
 use JsonSerializable;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 use function array_unique;
+use function array_values;
 use function in_array;
 use function is_array;
 use function is_string;
@@ -121,7 +122,9 @@ final class UpdateUser implements JsonSerializable
         $request = clone $this;
         $request->phoneNumber = null;
 
-        return $request->withRemovedProvider('phone');
+        $request->providersToDelete[] = 'phone';
+
+        return $request;
     }
 
     /**
@@ -216,11 +219,11 @@ final class UpdateUser implements JsonSerializable
         $data = $this->prepareJsonSerialize();
 
         if (is_array($this->customAttributes)) {
-            $data['customAttributes'] = $this->customAttributes === [] ? '{}' : Json::encode($this->customAttributes);
+            $data['customAttributes'] = Json::encode((object) $this->customAttributes);
         }
 
         if ($this->attributesToDelete !== []) {
-            $data['deleteAttribute'] = array_unique($this->attributesToDelete);
+            $data['deleteAttribute'] = array_values(array_unique($this->attributesToDelete));
         }
 
         if ($this->providersToDelete !== []) {

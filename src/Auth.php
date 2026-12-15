@@ -54,13 +54,20 @@ use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseInterface;
 use SensitiveParameter;
+use stdClass;
 use Throwable;
 use Traversable;
+use UnexpectedValueException;
 
 use function array_fill_keys;
+use function array_is_list;
+use function array_key_exists;
 use function array_map;
 use function assert;
+use function get_debug_type;
+use function is_array;
 use function is_string;
+use function property_exists;
 use function strtolower;
 use function trim;
 
@@ -99,10 +106,15 @@ final readonly class Auth implements Contract\Auth
 
         $response = $this->client->getAccountInfo($uids);
 
-        $data = Json::decode((string) $response->getBody(), true);
+        $data = $this->decodeResponse($response, 'users');
+        $records = array_key_exists('users', $data) ? $data['users'] : [];
 
-        foreach ($data['users'] ?? [] as $userData) {
-            $userRecord = UserRecord::fromResponseData($userData);
+        if (!is_array($records) || !array_is_list($records)) {
+            throw new AuthError('Expected API response field "users" to be a list.');
+        }
+
+        foreach ($records as $userData) {
+            $userRecord = $this->userRecordFromResponseData($userData);
             $users[$userRecord->uid] = $userRecord;
         }
 
@@ -115,12 +127,17 @@ final readonly class Auth implements Contract\Auth
 
         $response = $this->client->queryUsers($userQuery);
 
-        $data = Json::decode((string) $response->getBody(), true);
+        $data = $this->decodeResponse($response, 'userInfo');
+        $records = array_key_exists('userInfo', $data) ? $data['userInfo'] : [];
+
+        if (!is_array($records) || !array_is_list($records)) {
+            throw new AuthError('Expected API response field "userInfo" to be a list.');
+        }
 
         $users = [];
 
-        foreach ($data['userInfo'] ?? [] as $userData) {
-            $userRecord = UserRecord::fromResponseData($userData);
+        foreach ($records as $userData) {
+            $userRecord = $this->userRecordFromResponseData($userData);
             $users[$userRecord->uid] = $userRecord;
         }
 
@@ -138,10 +155,15 @@ final readonly class Auth implements Contract\Auth
 
         do {
             $response = $this->client->downloadAccount($batchSize, $pageToken);
-            $result = Json::decode((string) $response->getBody(), true);
+            $result = $this->decodeResponse($response, 'users');
+            $records = array_key_exists('users', $result) ? $result['users'] : [];
 
-            foreach ((array) ($result['users'] ?? []) as $userData) {
-                yield UserRecord::fromResponseData($userData);
+            if (!is_array($records) || !array_is_list($records)) {
+                throw new AuthError('Expected API response field "users" to be a list.');
+            }
+
+            foreach ($records as $userData) {
+                yield $this->userRecordFromResponseData($userData);
 
                 if (++$count === $maxResults) {
                     return;
@@ -149,7 +171,11 @@ final readonly class Auth implements Contract\Auth
             }
 
             $pageToken = $result['nextPageToken'] ?? null;
-        } while ($pageToken !== null);
+
+            if ($pageToken !== null && !is_string($pageToken)) {
+                throw new AuthError('Expected API response field "nextPageToken" to be a string.');
+            }
+        } while ($pageToken !== null && $pageToken !== '');
     }
 
     public function createUser(array|CreateUser $properties): UserRecord
@@ -615,13 +641,14 @@ final readonly class Auth implements Contract\Auth
      */
     private function getUserRecordFromResponseAfterUserUpdate(ResponseInterface $response): UserRecord
     {
-        $responseData = Json::decode((string) $response->getBody(), true);
+        $responseData = $this->decodeResponse($response);
+        $localId = $responseData['localId'] ?? null;
 
-        if (!array_key_exists('localId', $responseData) || $responseData['localId'] === '') {
-            throw new AuthError('Expected API response to contain a field "localId" being a non-empty string, got: '.gettype($responseData));
+        if (!is_string($localId) || $localId === '') {
+            throw new AuthError('Expected API response to contain a field "localId" being a non-empty string, got: '.get_debug_type($localId));
         }
 
-        return $this->getUser($responseData['localId']);
+        return $this->getUser($localId);
     }
 
     /**
@@ -663,28 +690,79 @@ final readonly class Auth implements Contract\Auth
      */
     private function extractEmailFromResponse(ResponseInterface $response): string
     {
-        $responseData = Json::decode((string) $response->getBody(), true);
+        $responseData = $this->decodeResponse($response);
+        $email = $responseData['email'] ?? null;
 
-        if (!array_key_exists('email', $responseData) || $responseData['email'] === '') {
-            throw new AuthError('Expected API response to contain a field "email" being a non-empty string, got: '.gettype($responseData));
+        if (!is_string($email) || $email === '') {
+            throw new AuthError('Expected API response to contain a field "email" being a non-empty string, got: '.get_debug_type($email));
         }
 
-        return $responseData['email'];
+        return $email;
     }
 
     private function getFirstUserRecordFromUserListResponse(ResponseInterface $response): ?UserRecord
     {
-        /** @var array{users?: list<UserRecordResponseShape>} $data */
-        $data = Json::decode((string) $response->getBody(), true);
+        $data = $this->decodeResponse($response, 'users');
 
         if (!array_key_exists('users', $data)) {
             return null;
         }
 
-        $userData = array_shift($data['users']);
+        if (!is_array($data['users']) || !array_is_list($data['users'])) {
+            throw new AuthError('Expected API response field "users" to be a list.');
+        }
 
-        return $userData !== null
-            ? UserRecord::fromResponseData($userData)
-            : null;
+        if ($data['users'] === []) {
+            return null;
+        }
+
+        return $this->userRecordFromResponseData($data['users'][0]);
+    }
+
+    /**
+     * @param non-empty-string|null $listField
+     *
+     * @throws AuthError
+     *
+     * @return array<mixed>
+     */
+    private function decodeResponse(ResponseInterface $response, ?string $listField = null): array
+    {
+        $body = (string) $response->getBody();
+
+        try {
+            $decoded = Json::decode($body, false);
+        } catch (UnexpectedValueException $e) {
+            throw new AuthError('Unable to parse the response data: '.$e->getMessage(), previous: $e);
+        }
+
+        if (!($decoded instanceof stdClass)) {
+            throw new AuthError('Unable to parse the response data: expected a JSON object');
+        }
+
+        if ($listField !== null && property_exists($decoded, $listField) && !is_array($decoded->{$listField})) {
+            throw new AuthError("Expected API response field \"{$listField}\" to be a list.");
+        }
+
+        return Json::decode($body, true);
+    }
+
+    /**
+     * @throws AuthError
+     */
+    private function userRecordFromResponseData(mixed $userData): UserRecord
+    {
+        if (!is_array($userData)) {
+            throw new AuthError('Expected user record data to be an array.');
+        }
+
+        try {
+            /** @var UserRecordResponseShape $userData */
+            return UserRecord::fromResponseData($userData);
+        } catch (AuthError $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            throw new AuthError('Unable to parse user record data: '.$e->getMessage(), previous: $e);
+        }
     }
 }

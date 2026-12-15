@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Auth;
 
+use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\JWT\Token\Parser;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\UnencryptedToken;
 
 use function array_key_exists;
 use function assert;
+use function ctype_digit;
 use function is_array;
+use function is_int;
 use function is_object;
+use function is_string;
 use function property_exists;
 
 final class SignInResult
@@ -64,18 +68,48 @@ final class SignInResult
     {
         $instance = new self();
 
-        $expiresIn = (int) ($data['expiresIn'] ?? $data['expires_in'] ?? null);
+        $rawExpiresIn = $data['expiresIn'] ?? $data['expires_in'] ?? null;
 
-        if ($expiresIn > 0) {
-            $instance->ttl = $expiresIn;
+        if ($rawExpiresIn !== null) {
+            if ((!is_int($rawExpiresIn) || $rawExpiresIn < 0) && (!is_string($rawExpiresIn) || !ctype_digit($rawExpiresIn))) {
+                throw new InvalidArgumentException('Expected "expiresIn" to be a non-negative integer.');
+            }
+
+            $expiresIn = (int) $rawExpiresIn;
+
+            if ($expiresIn > 0) {
+                $instance->ttl = $expiresIn;
+            }
         }
 
-        $instance->idToken = $data['idToken'] ?? $data['id_token'] ?? null;
-        $instance->accessToken = $data['accessToken'] ?? $data['access_token'] ?? null;
-        $instance->refreshToken = $data['refreshToken'] ?? $data['refresh_token'] ?? null;
+        $instance->idToken = self::extractOptionalToken($data, 'idToken', 'id_token');
+        $instance->accessToken = self::extractOptionalToken($data, 'accessToken', 'access_token');
+        $instance->refreshToken = self::extractOptionalToken($data, 'refreshToken', 'refresh_token');
         $instance->data = $data;
 
         return $instance;
+    }
+
+    /**
+     * @param array<non-empty-string, mixed> $data
+     * @param non-empty-string $primaryKey
+     * @param non-empty-string $secondaryKey
+     *
+     * @return non-empty-string|null
+     */
+    private static function extractOptionalToken(array $data, string $primaryKey, string $secondaryKey): ?string
+    {
+        $value = $data[$primaryKey] ?? $data[$secondaryKey] ?? null;
+
+        if ($value === null) {
+            return null;
+        }
+
+        if (!is_string($value) || $value === '') {
+            throw new InvalidArgumentException("Expected \"{$primaryKey}\" to be a non-empty string.");
+        }
+
+        return $value;
     }
 
     /**

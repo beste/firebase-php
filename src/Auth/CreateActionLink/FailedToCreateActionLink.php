@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Auth\CreateActionLink;
 
-use Beste\Json;
 use Kreait\Firebase\Auth\CreateActionLink;
 use Kreait\Firebase\Exception\AuthException;
 use Kreait\Firebase\Exception\RuntimeException;
+use Kreait\Firebase\Http\ErrorResponseParser;
 use Psr\Http\Message\ResponseInterface;
-use UnexpectedValueException;
 
 final class FailedToCreateActionLink extends RuntimeException implements AuthException
 {
@@ -19,13 +18,7 @@ final class FailedToCreateActionLink extends RuntimeException implements AuthExc
 
     public static function withActionAndResponse(CreateActionLink $action, ResponseInterface $response): self
     {
-        $fallbackMessage = 'Failed to create action link';
-
-        try {
-            $message = Json::decode((string) $response->getBody(), true)['error']['message'] ?? $fallbackMessage;
-        } catch (UnexpectedValueException) {
-            $message = $fallbackMessage;
-        }
+        $message = ErrorResponseParser::extractErrorMessage($response, 'Failed to create action link');
 
         $error = new self($message);
         $error->action = $action;

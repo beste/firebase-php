@@ -18,6 +18,7 @@ use Kreait\Firebase\Auth\ActionCodeSettings\ValidatedActionCodeSettings;
 use Kreait\Firebase\Auth\ApiClient;
 use Kreait\Firebase\Auth\CreateActionLink\FailedToCreateActionLink;
 use Kreait\Firebase\Auth\CreateSessionCookie\FailedToCreateSessionCookie;
+use Kreait\Firebase\Auth\DeleteUsersResult;
 use Kreait\Firebase\Auth\Event\CustomUserClaimsChanged;
 use Kreait\Firebase\Auth\Event\EmailActionLinkSent;
 use Kreait\Firebase\Auth\Event\RefreshTokensRevoked;
@@ -26,8 +27,10 @@ use Kreait\Firebase\Auth\Event\UserDeleted;
 use Kreait\Firebase\Auth\Event\UsersDeleted;
 use Kreait\Firebase\Auth\Event\UserUpdated;
 use Kreait\Firebase\Auth\SendActionLink\FailedToSendActionLink;
+use Kreait\Firebase\Auth\SignIn\FailedToSignIn;
 use Kreait\Firebase\Auth\SignIn\GuzzleHandler;
 use Kreait\Firebase\Auth\UserQuery;
+use Kreait\Firebase\Auth\UserRecord;
 use Kreait\Firebase\Exception\Auth\AuthError;
 use Kreait\Firebase\Exception\Auth\UserNotFound;
 use Kreait\Firebase\Exception\AuthApiExceptionConverter;
@@ -438,6 +441,235 @@ final class AuthTest extends TestCase
         } catch (UnexpectedValueException) {
             $this->assertCount($countBeforeInvalidUtf8, $requests);
         }
+    }
+
+    public function testSendActionLinkAndSignInConvertNonJsonErrorResponses(): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [
+            new Response(502, [], '<html>502 Bad Gateway</html>'),
+            new Response(502, [], '<html>502 Bad Gateway</html>'),
+        ], $requests);
+
+        try {
+            $auth->signInWithEmailAndPassword('user@example.com', 'secret123');
+            $this->fail('Expected FailedToSignIn.');
+        } catch (FailedToSignIn $e) {
+            $this->assertSame('Failed to sign in', $e->getMessage());
+            $this->assertSame(502, $e->response()?->getStatusCode());
+        }
+
+        try {
+            $auth->sendPasswordResetLink('user@example.com');
+            $this->fail('Expected FailedToSendActionLink.');
+        } catch (FailedToSendActionLink $e) {
+            $this->assertSame('Failed to send action link', $e->getMessage());
+            $this->assertSame(502, $e->response()?->getStatusCode());
+        }
+
+        $this->assertCount(2, $requests);
+    }
+
+    public function testAuthFailedExceptionsIgnoreNonStringErrorMessages(): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [
+            new Response(400, [], '{"error":{"message":[]}}'),
+            new Response(400, [], '{"error":{"message":[]}}'),
+            new Response(400, [], '{"error":{"message":[]}}'),
+            new Response(400, [], '{"error":{"message":[]}}'),
+        ], $requests);
+
+        try {
+            $auth->createSessionCookie('id-token', 3600);
+            $this->fail('Expected FailedToCreateSessionCookie.');
+        } catch (FailedToCreateSessionCookie $e) {
+            $this->assertSame('Failed to create session cookie', $e->getMessage());
+        }
+
+        try {
+            $auth->getPasswordResetLink('user@example.com');
+            $this->fail('Expected FailedToCreateActionLink.');
+        } catch (FailedToCreateActionLink $e) {
+            $this->assertSame('Failed to create action link', $e->getMessage());
+        }
+
+        try {
+            $auth->sendPasswordResetLink('user@example.com');
+            $this->fail('Expected FailedToSendActionLink.');
+        } catch (FailedToSendActionLink $e) {
+            $this->assertSame('Failed to send action link', $e->getMessage());
+        }
+
+        try {
+            $auth->signInWithEmailAndPassword('user@example.com', 'secret123');
+            $this->fail('Expected FailedToSignIn.');
+        } catch (FailedToSignIn $e) {
+            $this->assertSame('Failed to sign in', $e->getMessage());
+        }
+
+        $this->assertCount(4, $requests);
+    }
+
+    public function testActionLinkAndSessionCookieRejectInvalidSuccessValues(): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [
+            new Response(200, [], '{"oobLink":false}'),
+            new Response(200, [], '{"oobLink":true}'),
+            new Response(200, [], '{"oobLink":""}'),
+            new Response(200, [], 'null'),
+            new Response(200, [], '{"sessionCookie":false}'),
+            new Response(200, [], '{"sessionCookie":""}'),
+            new Response(200, [], 'null'),
+        ], $requests);
+
+        for ($i = 0; $i < 4; ++$i) {
+            try {
+                $auth->getPasswordResetLink('user@example.com');
+                $this->fail('Expected FailedToCreateActionLink.');
+            } catch (FailedToCreateActionLink) {
+                // Expected
+            }
+        }
+
+        for ($i = 0; $i < 3; ++$i) {
+            try {
+                $auth->createSessionCookie('id-token', 3600);
+                $this->fail('Expected FailedToCreateSessionCookie.');
+            } catch (FailedToCreateSessionCookie) {
+                // Expected
+            }
+        }
+
+        $this->assertCount(7, $requests);
+    }
+
+    public function testAuthMethodsConvertMalformedSuccessResponsesAndInvalidShapes(): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [
+            new Response(200, [], '{"email":null}'),
+            new Response(200, [], '<html>oops</html>'),
+            new Response(200, [], '[]'),
+            new Response(200, [], '{"email":null}'),
+            new Response(200, [], '<html>oops</html>'),
+            new Response(200, [], '{"localId":null}'),
+            new Response(200, [], '<html>oops</html>'),
+            new Response(200, [], '{"users":null}'),
+            new Response(200, [], '{"users":{}}'),
+            new Response(200, [], '{"users":{"0":{"localId":"x","createdAt":"0"}}}'),
+            new Response(200, [], '{"users":null}'),
+            new Response(200, [], '{"users":[null]}'),
+            new Response(200, [], '{"users":[{"localId":"u1"}]}'),
+            new Response(200, [], '{"users":[{"localId":"","createdAt":"0"}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"1700000000000","customAttributes":null}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"1700000000000","customAttributes":"null"}]}'),
+            new Response(200, [], '<html>oops</html>'),
+            new Response(200, [], '{"errors":false}'),
+            new Response(200, [], '{"errors":null}'),
+            new Response(200, [], '{"errors":[false,false]}'),
+            new Response(200, [], '{"errors":[{"index":1,"localId":"u1","message":"bad"}]}'),
+            new Response(200, [], '{"errors":[{"index":0,"localId":"u1","message":"a"},{"index":0,"localId":"u1","message":"b"}]}'),
+            new Response(200, [], '{"errors":[{"index":0,"localId":"u2","message":"mismatch"}]}'),
+            new Response(200, [], '{"users":[{"localId":"0","createdAt":"0"}]}'),
+        ], $requests);
+
+        $calls = [
+            static fn(): string => $auth->verifyPasswordResetCode('code'),
+            static fn(): string => $auth->verifyPasswordResetCode('code'),
+            static fn(): string => $auth->verifyPasswordResetCode('code'),
+            static fn(): string => $auth->confirmPasswordReset('code', 'secret123'),
+            static fn(): UserRecord => $auth->createUser([]),
+            static fn(): UserRecord => $auth->createUser([]),
+            static fn(): UserRecord => $auth->getUserByEmail('user@example.com'),
+            static fn(): UserRecord => $auth->getUserByEmail('user@example.com'),
+            static fn(): UserRecord => $auth->getUserByEmail('user@example.com'),
+            static fn(): UserRecord => $auth->getUserByEmail('user@example.com'),
+            static fn(): UserRecord => $auth->getUser('u1'),
+            static fn(): UserRecord => $auth->getUserByEmail('user@example.com'),
+            static fn(): UserRecord => $auth->getUserByEmail('user@example.com'),
+            static fn(): UserRecord => $auth->getUserByEmail('user@example.com'),
+            static fn(): UserRecord => $auth->getUserByEmail('user@example.com'),
+            static fn(): UserRecord => $auth->getUserByEmail('user@example.com'),
+            static fn(): DeleteUsersResult => $auth->deleteUsers(['u1']),
+            static fn(): DeleteUsersResult => $auth->deleteUsers(['u1']),
+            static fn(): DeleteUsersResult => $auth->deleteUsers(['u1']),
+            static fn(): DeleteUsersResult => $auth->deleteUsers(['u1']),
+            static fn(): DeleteUsersResult => $auth->deleteUsers(['u1']),
+            static fn(): DeleteUsersResult => $auth->deleteUsers(['u1', 'u2']),
+            static fn(): DeleteUsersResult => $auth->deleteUsers(['u1', 'u2']),
+        ];
+
+        foreach ($calls as $index => $call) {
+            try {
+                $call();
+                $this->fail('Expected AuthError for case #'.$index);
+            } catch (AuthError) {
+                // Expected
+            }
+        }
+
+        $zeroUser = $auth->getUserByEmail('zero@example.com');
+        $this->assertSame('0', $zeroUser->uid);
+        $this->assertCount(count($calls) + 1, $requests);
+    }
+
+    public function testListUsersStopsOnEmptyNextPageTokenAndRejectsInvalidToken(): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [
+            new Response(200, [], '{"users":[],"nextPageToken":""}'),
+            new Response(200, [], '{"users":[],"nextPageToken":123}'),
+        ], $requests);
+
+        $this->assertSame([], iterator_to_array($auth->listUsers()));
+        $this->assertCount(1, $requests);
+
+        $this->expectException(AuthError::class);
+        iterator_to_array($auth->listUsers());
+    }
+
+    public function testNumericCustomClaimsRoundTripThroughUpdateUserAndHttpErrorsOverride(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(200, [], '{"localId":"u1"}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"0","customAttributes":"{\"0\":\"x\"}"}]}'),
+            new Response(403, [], '{"error":{"message":"PERMISSION_DENIED"}}'),
+        ]));
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+        $client = new Client([
+            'handler' => $stack,
+            'http_errors' => false,
+        ]);
+        $clock = FrozenClock::fromUTC();
+        $auth = new Auth(
+            new ApiClient(
+                'project-id',
+                null,
+                $client,
+                new GuzzleHandler('project-id', $client),
+                $clock,
+                new AuthApiExceptionConverter(new ErrorResponseParser()),
+            ),
+            null,
+            IdTokenVerifier::createWithProjectId('project-id'),
+            SessionCookieVerifier::createWithProjectId('project-id'),
+            $clock,
+        );
+
+        $updated = $auth->updateUser('u1', ['customClaims' => ['0' => 'x']]);
+        $this->assertSame(['0' => 'x'], $updated->customClaims);
+        $this->assertSame('{"0":"x"}', Json::decode((string) $requests[0]->getBody(), true)['customAttributes'] ?? null);
+
+        $this->expectException(AuthError::class);
+        $auth->deleteUsers(['u1', 'u2']);
     }
 
     /**

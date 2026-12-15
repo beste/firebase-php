@@ -14,6 +14,12 @@ Please update your remote URL if you have forked or cloned the repository.
 * Changing the service account or project on a factory now refreshes derived database and storage defaults.
   Replacing the service account also clears cached credentials.
 
+### Authentication
+
+* If Firebase returns malformed JSON, creating a session cookie now throws `FailedToCreateSessionCookie`
+  and creating an email action link throws `FailedToCreateActionLink`.
+* User updates now accept the UID `"0"` and keep repeated attribute deletions in a JSON list.
+
 ### Realtime Database
 
 * Fixed `Reference::getChild()` producing a leading double slash in the URI path when called on the root reference.

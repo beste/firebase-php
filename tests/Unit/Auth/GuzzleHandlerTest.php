@@ -102,6 +102,30 @@ final class GuzzleHandlerTest extends TestCase
         $this->handler->handle($this->action);
     }
 
+    public function testItFailsOnNonObjectOrInvalidTokenTypesInSuccessResponse(): void
+    {
+        $this->httpResponses->append(
+            new Response(200, [], 'null'),
+            new Response(200, [], '[]'),
+            new Response(200, [], '{"idToken":false}'),
+            new Response(200, [], '{"idToken":""}'),
+            new Response(200, [], '{"idToken":null}'),
+            new Response(200, [], '{"expiresIn":[1]}'),
+            new Response(200, [], '{"expiresIn":-1}'),
+        );
+
+        foreach ([0, 1, 2, 3, 4, 5, 6] as $attempt) {
+            try {
+                $this->handler->handle($this->action);
+                $this->fail('Expected FailedToSignIn on attempt '.$attempt);
+            } catch (FailedToSignIn) {
+                // Expected
+            }
+        }
+
+        $this->assertCount(0, $this->httpResponses);
+    }
+
     public function testItWorks(): void
     {
         $this->httpResponses->append(new Response(200, [], Json::encode([

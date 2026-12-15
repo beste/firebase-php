@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Auth\CreateSessionCookie;
 
-use Beste\Json;
 use Kreait\Firebase\Auth\CreateSessionCookie;
 use Kreait\Firebase\Exception\AuthException;
 use Kreait\Firebase\Exception\RuntimeException;
+use Kreait\Firebase\Http\ErrorResponseParser;
 use Psr\Http\Message\ResponseInterface;
 use SensitiveParameter;
 use Throwable;
-use UnexpectedValueException;
 
 final class FailedToCreateSessionCookie extends RuntimeException implements AuthException
 {
@@ -31,13 +30,7 @@ final class FailedToCreateSessionCookie extends RuntimeException implements Auth
 
     public static function withActionAndResponse(#[SensitiveParameter] CreateSessionCookie $action, ResponseInterface $response): self
     {
-        $fallbackMessage = 'Failed to create session cookie';
-
-        try {
-            $message = Json::decode((string) $response->getBody(), true)['error']['message'] ?? $fallbackMessage;
-        } catch (UnexpectedValueException) {
-            $message = $fallbackMessage;
-        }
+        $message = ErrorResponseParser::extractErrorMessage($response, 'Failed to create session cookie');
 
         return new self($action, $response, $message);
     }

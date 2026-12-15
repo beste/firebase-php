@@ -95,6 +95,10 @@ final class UpdateUserTest extends TestCase
             $given + ['deleteAttributes' => ['photourl']],
             $expected + ['deleteAttribute' => [UpdateUser::PHOTO_URL]],
         ];
+        yield 'ignore invalid entries between valid deletions' => [
+            $given + ['deleteAttributes' => ['photo', null, '', 'unknown', 'email']],
+            $expected + ['deleteAttribute' => [UpdateUser::PHOTO_URL, UpdateUser::EMAIL]],
+        ];
         yield 'deleteDisplayName' => [
             $given + ['deleteDisplayName' => true],
             $expected + ['deleteAttribute' => [UpdateUser::DISPLAY_NAME]],
@@ -213,5 +217,14 @@ final class UpdateUserTest extends TestCase
             $given + ['multiFactors' => $enrollments = [['displayName' => 'Phone', 'phoneInfo' => '+123456789']]],
             $expected + ['mfa' => ['enrollments' => $enrollments]],
         ];
+    }
+
+    public function testZeroUidAndRepeatedDeletionsKeepTheirJsonTypes(): void
+    {
+        $request = UpdateUser::withProperties(['uid' => '0', 'deleteAttributes' => ['photo', 'photourl', 'email']]);
+
+        $data = $request->jsonSerialize();
+        $this->assertSame('0', $data['localId'] ?? null);
+        $this->assertSame(['PHOTO_URL', 'EMAIL'], $data['deleteAttribute'] ?? null);
     }
 }

@@ -22,10 +22,13 @@ use Kreait\Firebase\Auth\SignInWithRefreshToken;
 use Kreait\Firebase\Util;
 use Psr\Http\Client\ClientExceptionInterface;
 use SensitiveParameter;
+use stdClass;
+use Throwable;
 use UnexpectedValueException;
 
 use function array_filter;
 use function http_build_query;
+use function property_exists;
 
 use const JSON_FORCE_OBJECT;
 
@@ -58,13 +61,29 @@ final readonly class GuzzleHandler
             throw FailedToSignIn::withActionAndResponse($action, $response);
         }
 
+        $body = (string) $response->getBody();
+
         try {
-            $data = Json::decode((string) $response->getBody(), true);
+            $decoded = Json::decode($body, false);
         } catch (UnexpectedValueException $e) {
             throw FailedToSignIn::fromPrevious($e);
         }
 
-        return SignInResult::fromData($data);
+        if (!($decoded instanceof stdClass)) {
+            throw new FailedToSignIn('Sign in failed: Unable to parse the response data: expected a JSON object');
+        }
+
+        foreach (['idToken', 'id_token', 'accessToken', 'access_token', 'refreshToken', 'refresh_token', 'expiresIn', 'expires_in'] as $field) {
+            if (property_exists($decoded, $field) && $decoded->{$field} === null) {
+                throw new FailedToSignIn("Sign in failed: Expected \"{$field}\" to be non-null.");
+            }
+        }
+
+        try {
+            return SignInResult::fromData(Json::decode($body, true));
+        } catch (Throwable $e) {
+            throw FailedToSignIn::fromPrevious($e);
+        }
     }
 
     private function createApiRequest(SignIn $action): Request

@@ -161,7 +161,7 @@ trait EditUserTrait
 
     public function hasUid(): bool
     {
-        return (bool) $this->uid;
+        return $this->uid !== null;
     }
 
     /**

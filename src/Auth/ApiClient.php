@@ -7,6 +7,7 @@ namespace Kreait\Firebase\Auth;
 use Beste\Json;
 use DateInterval;
 use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Utils;
 use Kreait\Firebase\Auth\CreateActionLink\FailedToCreateActionLink;
@@ -26,6 +27,7 @@ use Psr\Clock\ClockInterface;
 use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
 use SensitiveParameter;
+use stdClass;
 use Throwable;
 use UnexpectedValueException;
 
@@ -33,7 +35,7 @@ use function array_filter;
 use function array_map;
 use function in_array;
 use function is_array;
-use function is_scalar;
+use function is_string;
 use function str_contains;
 use function time;
 
@@ -251,15 +253,14 @@ final readonly class ApiClient
         }
 
         try {
-            /** @var array{sessionCookie?: string|null} $data */
-            $data = Json::decode((string) $response->getBody(), true);
+            $data = Json::decode((string) $response->getBody(), false);
         } catch (UnexpectedValueException $e) {
             throw new FailedToCreateSessionCookie($action, $response, 'Unable to parse the response data: '.$e->getMessage(), 0, $e);
         }
 
-        $sessionCookie = $data['sessionCookie'] ?? null;
+        $sessionCookie = $data instanceof stdClass ? ($data->sessionCookie ?? null) : null;
 
-        if ($sessionCookie === null) {
+        if (!is_string($sessionCookie) || $sessionCookie === '') {
             throw new FailedToCreateSessionCookie($action, $response, 'The response did not contain a session cookie');
         }
 
@@ -288,18 +289,18 @@ final readonly class ApiClient
         }
 
         try {
-            $data = Json::decode((string) $response->getBody(), true);
+            $data = Json::decode((string) $response->getBody(), false);
         } catch (UnexpectedValueException $e) {
             throw new FailedToCreateActionLink(message: 'Unable to parse the response data: '.$e->getMessage(), previous: $e);
         }
 
-        $actionCode = $data['oobLink'] ?? null;
+        $actionCode = $data instanceof stdClass ? ($data->oobLink ?? null) : null;
 
-        if (!is_scalar($actionCode)) {
+        if (!is_string($actionCode) || $actionCode === '') {
             throw new FailedToCreateActionLink('The response did not contain an action link');
         }
 
-        return (string) $actionCode;
+        return $actionCode;
     }
 
     /**
@@ -396,10 +397,18 @@ final readonly class ApiClient
             $options['json'] = $data;
         }
 
+        $options['http_errors'] = true;
+
         try {
-            return $this->client->request($method, $uri, $options);
+            $response = $this->client->request($method, $uri, $options);
         } catch (Throwable $e) {
             throw $this->errorHandler->convertException($e);
         }
+
+        if ($response->getStatusCode() >= 400) {
+            throw $this->errorHandler->convertException(RequestException::create(new Request($method, $uri), $response));
+        }
+
+        return $response;
     }
 }
