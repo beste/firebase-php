@@ -90,6 +90,9 @@ final class Factory
      */
     private ?string $projectId = null;
 
+    /** @var non-empty-string|null */
+    private ?string $discoveredProjectId = null;
+
     private CacheItemPoolInterface $defaultCache;
 
     private ?CacheItemPoolInterface $verifierCache = null;
@@ -152,6 +155,8 @@ final class Factory
 
         $factory = clone $this;
         $factory->serviceAccount = $serviceAccount;
+        $factory->googleAuthTokenCredentials = null;
+        $factory->discoveredProjectId = null;
 
         return $factory;
     }
@@ -407,7 +412,7 @@ final class Factory
             ? $this->createEmulatorHttpClient($middlewares)
             : $this->createApiClient(null, $middlewares);
 
-        $databaseUrl = $this->databaseUrl ??= sprintf('https://%s.firebaseio.com', $this->getProjectIdWithCredentialDiscovery());
+        $databaseUrl = $this->databaseUrl ?? sprintf('https://%s.firebaseio.com', $this->getProjectIdWithCredentialDiscovery());
 
         return new Database(
             GuzzleUtils::uriFor($databaseUrl),
@@ -508,7 +513,7 @@ final class Factory
             );
         }
 
-        $defaultBucket = $this->defaultStorageBucket ??= sprintf('%s.appspot.com', $this->getProjectIdWithCredentialDiscovery());
+        $defaultBucket = $this->defaultStorageBucket ?? sprintf('%s.appspot.com', $this->getProjectIdWithCredentialDiscovery());
 
         return new Storage($storageClient, $defaultBucket);
     }
@@ -604,8 +609,9 @@ final class Factory
      */
     private function getProjectIdWithCredentialDiscovery(): string
     {
-        if ($this->projectId !== null) {
-            return $this->projectId;
+        $projectId = $this->projectId ?? $this->discoveredProjectId;
+        if ($projectId !== null) {
+            return $projectId;
         }
 
         $credentials = $this->getGoogleAuthTokenCredentials();
@@ -615,7 +621,7 @@ final class Factory
 
         $projectId ??= $this->getServiceAccount()?->projectId;
 
-        return $this->projectId = $this->resolveProjectId($projectId);
+        return $this->discoveredProjectId = $this->resolveProjectId($projectId);
     }
 
     /**
@@ -623,11 +629,12 @@ final class Factory
      */
     private function getProjectIdWithoutCredentialDiscovery(): string
     {
-        if ($this->projectId !== null) {
-            return $this->projectId;
+        $projectId = $this->projectId ?? $this->discoveredProjectId;
+        if ($projectId !== null) {
+            return $projectId;
         }
 
-        return $this->projectId = $this->resolveProjectId(
+        return $this->discoveredProjectId = $this->resolveProjectId(
             $this->serviceAccount->projectId ?? Util::getenv('GOOGLE_CLOUD_PROJECT'),
         );
     }
