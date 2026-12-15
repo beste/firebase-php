@@ -14,14 +14,13 @@ use Kreait\Firebase\Exception\InvalidArgumentException;
 use Psr\Http\Message\UriInterface;
 use Stringable;
 
+use function array_map;
 use function array_merge;
 use function asort;
+use function explode;
 use function is_array;
-use function JmesPath\search;
 use function ksort;
-use function sprintf;
-use function str_replace;
-use function uasort;
+use function uksort;
 
 /**
  * Filter and sort a reference's children. Only one orderBy method can be used per query.
@@ -164,12 +163,13 @@ final readonly class Query implements Stringable
      */
     public function orderByChild(string $childKey): self
     {
-        $expression = str_replace('/', '.', $childKey);
+        $segments = explode('/', $childKey);
 
         return $this->withOrder(
-            sprintf('"%s"', $childKey),
-            static function (array $value) use ($expression): array {
-                uasort($value, static fn($a, $b): int => search($expression, $a) <=> search($expression, $b));
+            Json::encode($childKey),
+            static function (array $value) use ($segments): array {
+                $keys = array_map(static fn(mixed $child): mixed => Snapshot::valueAt($child, $segments), $value);
+                uksort($value, static fn($a, $b): int => $keys[$a] <=> $keys[$b]);
 
                 return $value;
             },

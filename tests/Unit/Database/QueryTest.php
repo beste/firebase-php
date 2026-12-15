@@ -174,6 +174,11 @@ final class QueryTest extends TestCase
                 'fourth' => ['key' => 2],
             ],
         ];
+        yield 'literal nested keys and stable ties' => [
+            'first-name/0',
+            ['c' => [], 'b' => ['first-name' => [1]], 'a' => ['first-name' => [1]], 'd' => ['first-name' => [2]]],
+            ['d' => ['first-name' => [2]], 'b' => ['first-name' => [1]], 'a' => ['first-name' => [1]], 'c' => []],
+        ];
         yield 'nested' => [
             'child/grandchild',
             [

@@ -7,9 +7,8 @@ namespace Kreait\Firebase\Database;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 
 use function count;
+use function explode;
 use function is_array;
-use function JmesPath\search;
-use function str_replace;
 use function trim;
 
 /**
@@ -77,8 +76,23 @@ final readonly class Snapshot
 
     private function findChildValue(string $path): mixed
     {
-        $expression = '"'.str_replace('/', '"."', $path).'"';
+        return self::valueAt($this->value, explode('/', $path));
+    }
 
-        return search($expression, $this->value);
+    /**
+     * @internal
+     * @param list<string> $segments
+     */
+    public static function valueAt(mixed $value, array $segments): mixed
+    {
+        foreach ($segments as $segment) {
+            if (!is_array($value)) {
+                return null;
+            }
+
+            $value = $value[$segment] ?? null;
+        }
+
+        return $value;
     }
 }
