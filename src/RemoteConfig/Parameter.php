@@ -15,7 +15,7 @@ use function is_string;
  * @phpstan-type RemoteConfigParameterShape array{
  *     description?: string|null,
  *     defaultValue?: RemoteConfigParameterValueShape|null,
- *     conditionalValues?: array<non-empty-string, RemoteConfigParameterValueShape>|null,
+ *     conditionalValues?: array<int|non-empty-string, RemoteConfigParameterValueShape>|null,
  *     valueType?: non-empty-string|null
  * }
  */

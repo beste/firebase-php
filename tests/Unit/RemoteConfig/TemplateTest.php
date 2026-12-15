@@ -356,4 +356,24 @@ final class TemplateTest extends TestCase
         $this->assertNotSame($withoutGroup, $withoutCondition);
         $this->assertSame(['c1'], $withoutGroup->conditionNames());
     }
+
+    public function testGroupedParametersRequireKnownConditions(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        Template::fromArray(['parameterGroups' => ['group' => ['parameters' => [
+            'flag' => ['conditionalValues' => ['missing' => ['value' => 'yes']]],
+        ]]]]);
+    }
+
+    public function testAConditionCanBeAddedAfterItsParameterGroup(): void
+    {
+        $parameter = Parameter::named('flag')->withConditionalValue(ConditionalValue::basedOn('enabled')->withValue('yes'));
+        $group = ParameterGroup::named('group')->withParameter($parameter);
+        $draft = Template::new()->withParameterGroup($group);
+        $this->assertSame(['group' => $group->jsonSerialize()], $draft->jsonSerialize()['parameterGroups']);
+
+        $data = $draft->withCondition(Condition::named('enabled'))->jsonSerialize();
+        $this->assertSame(['group' => $group->jsonSerialize()], $data['parameterGroups']);
+        $this->assertSame($data, Template::fromArray($data)->jsonSerialize());
+    }
 }

@@ -27,6 +27,12 @@ Please update your remote URL if you have forked or cloned the repository.
 * Snapshot lookups and `orderByChild()` interpret paths literally, including hyphenated and numeric keys.
   The SDK no longer requires `mtdowling/jmespath.php`. Require it directly if your application uses it.
 
+### Remote Config
+
+* `validate()` and `publish()` reject missing conditions in grouped parameters before sending a request.
+  Draft templates can still be serialized. `Template::fromArray()` checks conditions on import.
+* `Template::etag()` is now part of the public API.
+
 ## 8.8.0 - 2026-12-07
 
 ### Security improvements

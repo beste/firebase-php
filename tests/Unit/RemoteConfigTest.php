@@ -11,20 +11,30 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
+use Kreait\Firebase\Exception\InvalidArgumentException;
+use Kreait\Firebase\Exception\RemoteConfig\PermissionDenied;
+use Kreait\Firebase\Exception\RemoteConfig\RemoteConfigError;
+use Kreait\Firebase\Exception\RemoteConfig\ValidationFailed;
 use Kreait\Firebase\Exception\RemoteConfig\VersionNotFound;
 use Kreait\Firebase\Exception\RemoteConfigApiExceptionConverter;
 use Kreait\Firebase\Http\ErrorResponseParser;
 use Kreait\Firebase\RemoteConfig;
 use Kreait\Firebase\RemoteConfig\ApiClient;
+use Kreait\Firebase\RemoteConfig\Condition;
+use Kreait\Firebase\RemoteConfig\ConditionalValue;
 use Kreait\Firebase\RemoteConfig\Event\TemplatePublished;
 use Kreait\Firebase\RemoteConfig\Event\TemplateRolledBack;
 use Kreait\Firebase\RemoteConfig\FindVersions;
+use Kreait\Firebase\RemoteConfig\Parameter;
+use Kreait\Firebase\RemoteConfig\ParameterGroup;
 use Kreait\Firebase\RemoteConfig\Template;
 use Kreait\Firebase\RemoteConfig\Version;
 use Kreait\Firebase\RemoteConfig\VersionNumber;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\RequestInterface;
+use stdClass;
 
 use function iterator_to_array;
 use function parse_str;
@@ -114,6 +124,54 @@ final class RemoteConfigTest extends TestCase
         $remoteConfig->getVersion(999);
     }
 
+    #[TestWith([true, true])]
+    #[TestWith([true, false])]
+    #[TestWith([false, true])]
+    #[TestWith([false, false])]
+    public function testUnknownGroupConditionFailsBeforeSending(bool $validateOnly, bool $asArray): void
+    {
+        $mock = new MockHandler();
+        $remoteConfig = new RemoteConfig(
+            new ApiClient('project-id', new Client(['handler' => $mock]), new RemoteConfigApiExceptionConverter(new ErrorResponseParser())),
+        );
+        $parameter = Parameter::named('flag')->withConditionalValue(ConditionalValue::basedOn('missing'));
+        $template = Template::new()->withParameterGroup(ParameterGroup::named('group')->withParameter($parameter));
+        $input = $asArray ? $template->jsonSerialize() : $template;
+
+        try {
+            if ($validateOnly) {
+                $remoteConfig->validate($input);
+            } else {
+                $remoteConfig->publish($input);
+            }
+            $this->fail('Expected an unknown condition to be rejected.');
+        } catch (ValidationFailed $e) {
+            $this->assertStringContainsString('missing', $e->getMessage());
+            $this->assertNull($mock->getLastRequest());
+        }
+    }
+
+    public function testRemovedConditionFailsValidationButInvalidArrayStillFailsOnImport(): void
+    {
+        $remoteConfig = new RemoteConfig(
+            new ApiClient('project-id', new Client(['handler' => new MockHandler()]), new RemoteConfigApiExceptionConverter(new ErrorResponseParser())),
+        );
+        $template = Template::new()
+            ->withCondition(Condition::named('enabled'))
+            ->withParameter(Parameter::named('flag')->withConditionalValue(ConditionalValue::basedOn('enabled')))
+            ->withRemovedCondition('enabled');
+
+        try {
+            $remoteConfig->validate($template);
+            $this->fail('Expected the removed condition to be rejected.');
+        } catch (ValidationFailed $e) {
+            $this->assertStringContainsString('enabled', $e->getMessage());
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        $remoteConfig->validate($template->jsonSerialize());
+    }
+
     public function testApiRequestsSendExpectedUrlsHeadersAndPayloads(): void
     {
         /** @var list<RequestInterface> $requests */
@@ -138,9 +196,9 @@ final class RemoteConfigTest extends TestCase
             new ApiClient('project-id', new Client(['handler' => $stack]), new RemoteConfigApiExceptionConverter(new ErrorResponseParser())),
         );
 
-        $remoteConfig->get();
+        $current = $remoteConfig->get();
         $remoteConfig->get(4);
-        $remoteConfig->publish(Template::fromArray([], 'etag-1'));
+        $remoteConfig->publish(Template::fromArray($current->jsonSerialize(), $current->etag()));
         $remoteConfig->publish(Template::fromArray([], ''));
         $remoteConfig->validate(Template::fromArray([], 'etag-2'));
         iterator_to_array($remoteConfig->listVersions(FindVersions::all()));
@@ -163,7 +221,7 @@ final class RemoteConfigTest extends TestCase
         // publish() omits validate_only and forwards Content-Type and If-Match (including empty ETag)
         $this->assertSame('', $requests[2]->getUri()->getQuery());
         $this->assertSame('application/json; UTF-8', $requests[2]->getHeaderLine('Content-Type'));
-        $this->assertSame('etag-1', $requests[2]->getHeaderLine('If-Match'));
+        $this->assertSame('e1', $requests[2]->getHeaderLine('If-Match'));
 
         $this->assertSame('', $requests[3]->getHeaderLine('If-Match'));
 
@@ -188,6 +246,141 @@ final class RemoteConfigTest extends TestCase
         $this->assertSame('POST', $requests[7]->getMethod());
         $this->assertStringEndsWith('/projects/project-id/remoteConfig:rollback', $requests[7]->getUri()->getPath());
         $this->assertSame(['version_number' => '4'], Json::decode((string) $requests[7]->getBody(), true));
+    }
+
+    public function testMalformedResponsesAndInvalidPaginationThrowRemoteConfigError(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(200, [], '<html>bad</html>'),
+            new Response(200, [], 'null'),
+            new Response(200, [], '[]'),
+            new Response(200, [], '{"parameters":{"a":false}}'),
+            new Response(200, [], '{"parameters":{"a":{"conditionalValues":123}}}'),
+            new Response(200, [], '{"parameterGroups":{"g":{"parameters":"bad"}}}'),
+            new Response(200, [], '<html>bad</html>'),
+            new Response(200, [], '{"versions":null}'),
+            new Response(200, [], '{"versions":{}}'),
+            new Response(200, [], '{"versions":[null]}'),
+            new Response(200, [], '{"versions":[],"nextPageToken":""}'),
+            new Response(200, [], '{"versions":[],"nextPageToken":123}'),
+        ]));
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+
+        $remoteConfig = new RemoteConfig(
+            new ApiClient('project-id', new Client(['handler' => $stack]), new RemoteConfigApiExceptionConverter(new ErrorResponseParser())),
+        );
+
+        foreach ([
+            static fn(): Template => $remoteConfig->get(),
+            static fn(): Template => $remoteConfig->get(),
+            static fn(): Template => $remoteConfig->get(),
+            static fn(): Template => $remoteConfig->get(),
+            static fn(): Template => $remoteConfig->get(),
+            static fn(): Template => $remoteConfig->get(),
+            static fn(): array => iterator_to_array($remoteConfig->listVersions()),
+            static fn(): array => iterator_to_array($remoteConfig->listVersions()),
+            static fn(): array => iterator_to_array($remoteConfig->listVersions()),
+            static fn(): array => iterator_to_array($remoteConfig->listVersions()),
+        ] as $index => $call) {
+            try {
+                $call();
+                $this->fail('Expected RemoteConfigError for case #'.$index);
+            } catch (RemoteConfigError) {
+                // Expected
+            }
+        }
+
+        $this->assertSame([], iterator_to_array($remoteConfig->listVersions()));
+        $this->assertCount(11, $requests);
+
+        $this->expectException(RemoteConfigError::class);
+        iterator_to_array($remoteConfig->listVersions());
+    }
+
+    public function testPublishStillFailsWhenClientDisablesHttpErrors(): void
+    {
+        $remoteConfig = new RemoteConfig(
+            new ApiClient(
+                'project-id',
+                new Client([
+                    'handler' => new MockHandler([new Response(403, [], '{"error":{"message":"PERMISSION_DENIED"}}')]),
+                    'http_errors' => false,
+                ]),
+                new RemoteConfigApiExceptionConverter(new ErrorResponseParser()),
+            ),
+        );
+
+        $this->expectException(PermissionDenied::class);
+        $remoteConfig->publish(Template::new());
+    }
+
+    public function testNumericNamesRoundTripAndEncodeMapsAsJsonObjects(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(200, ['ETag' => 'etag-1'], '{"conditions":[{"name":"123","expression":"true"}],"parameters":{"123":{"defaultValue":{"value":"v"},"conditionalValues":{"123":{"value":"cv"}}}},"parameterGroups":{"123":{"parameters":{"456":{"defaultValue":{"value":"gv"}}}}}}'),
+            new Response(200, ['ETag' => 'etag-2'], '{}'),
+        ]));
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+
+        $remoteConfig = new RemoteConfig(
+            new ApiClient('project-id', new Client(['handler' => $stack]), new RemoteConfigApiExceptionConverter(new ErrorResponseParser())),
+        );
+
+        $fetched = $remoteConfig->get();
+        $this->assertSame('123', $fetched->parameters()['123']->name());
+        $this->assertSame('123', $fetched->parameters()['123']->conditionalValues()[0]->conditionName());
+        $this->assertSame('123', $fetched->parameterGroups()['123']->name());
+        $this->assertSame('456', $fetched->parameterGroups()['123']->parameters()['456']->name());
+
+        $zeroTemplate = Template::new()
+            ->withCondition(Condition::named('0'))
+            ->withParameter(Parameter::named('0', 'val')->withConditionalValue(ConditionalValue::basedOn('0')->withValue('cval')))
+            ->withParameterGroup(
+                ParameterGroup::named('0')->withParameter(
+                    Parameter::named('0', 'gval')->withConditionalValue(ConditionalValue::basedOn('0')->withValue('gcval')),
+                ),
+            );
+
+        $remoteConfig->publish($zeroTemplate);
+
+        $body = Json::decode((string) $requests[1]->getBody(), false);
+        $this->assertInstanceOf(stdClass::class, $body);
+
+        $parameters = $body->parameters;
+        $this->assertInstanceOf(stdClass::class, $parameters);
+        $paramZero = $parameters->{'0'};
+        $this->assertInstanceOf(stdClass::class, $paramZero);
+        $paramConditionals = $paramZero->conditionalValues;
+        $this->assertInstanceOf(stdClass::class, $paramConditionals);
+        $paramCondZero = $paramConditionals->{'0'};
+        $this->assertInstanceOf(stdClass::class, $paramCondZero);
+        $this->assertSame('cval', $paramCondZero->value);
+
+        $groups = $body->parameterGroups;
+        $this->assertInstanceOf(stdClass::class, $groups);
+        $groupZero = $groups->{'0'};
+        $this->assertInstanceOf(stdClass::class, $groupZero);
+        $groupParams = $groupZero->parameters;
+        $this->assertInstanceOf(stdClass::class, $groupParams);
+        $groupParamZero = $groupParams->{'0'};
+        $this->assertInstanceOf(stdClass::class, $groupParamZero);
+        $groupConditionals = $groupParamZero->conditionalValues;
+        $this->assertInstanceOf(stdClass::class, $groupConditionals);
+        $groupCondZero = $groupConditionals->{'0'};
+        $this->assertInstanceOf(stdClass::class, $groupCondZero);
+        $this->assertSame('gcval', $groupCondZero->value);
     }
 
     private function templateResponse(string $versionNumber, ?string $rollbackSource = null): string

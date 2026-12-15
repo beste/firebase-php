@@ -6,6 +6,8 @@ namespace Kreait\Firebase\RemoteConfig;
 
 use Beste\Json;
 use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Psr7\Request;
 use Kreait\Firebase\Exception\RemoteConfigApiExceptionConverter;
 use Kreait\Firebase\Exception\RemoteConfigException;
 use Psr\Http\Message\ResponseInterface;
@@ -13,6 +15,7 @@ use Throwable;
 
 use function array_filter;
 use function in_array;
+use function is_array;
 
 /**
  * @internal
@@ -106,7 +109,7 @@ final readonly class ApiClient
                 'Content-Type' => 'application/json; UTF-8',
                 'If-Match' => $template->etag(),
             ],
-            'body' => Json::encode($template),
+            'body' => $this->encodeTemplate($template),
         ];
 
         if ($validateOnly) {
@@ -114,6 +117,39 @@ final readonly class ApiClient
         }
 
         return $this->requestApi('PUT', 'remoteConfig', $options);
+    }
+
+    private function encodeTemplate(Template $template): string
+    {
+        $payload = $template->jsonSerialize();
+
+        if (is_array($payload['parameters'])) {
+            foreach ($payload['parameters'] as $name => $parameter) {
+                if (isset($parameter['conditionalValues'])) {
+                    $payload['parameters'][$name]['conditionalValues'] = (object) $parameter['conditionalValues'];
+                }
+            }
+
+            $payload['parameters'] = (object) $payload['parameters'];
+        }
+
+        if (is_array($payload['parameterGroups'])) {
+            foreach ($payload['parameterGroups'] as $groupName => $group) {
+                if (isset($group['parameters'])) {
+                    foreach ($group['parameters'] as $paramName => $parameter) {
+                        if (isset($parameter['conditionalValues'])) {
+                            $group['parameters'][$paramName]['conditionalValues'] = (object) $parameter['conditionalValues'];
+                        }
+                    }
+
+                    $payload['parameterGroups'][$groupName]['parameters'] = (object) $group['parameters'];
+                }
+            }
+
+            $payload['parameterGroups'] = (object) $payload['parameterGroups'];
+        }
+
+        return Json::encode($payload);
     }
 
     /**
@@ -126,11 +162,18 @@ final readonly class ApiClient
     private function requestApi(string $method, string $uri, array $options = []): ResponseInterface
     {
         $options['decode_content'] = 'gzip';
+        $options['http_errors'] = true;
 
         try {
-            return $this->client->request($method, $uri, $options);
+            $response = $this->client->request($method, $uri, $options);
         } catch (Throwable $e) {
             throw $this->errorHandler->convertException($e);
         }
+
+        if ($response->getStatusCode() >= 400) {
+            throw $this->errorHandler->convertException(RequestException::create(new Request($method, $uri), $response));
+        }
+
+        return $response;
     }
 }

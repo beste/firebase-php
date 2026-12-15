@@ -11,14 +11,14 @@ use JsonSerializable;
  *
  * @phpstan-type RemoteConfigParameterGroupShape array{
  *     description?: string|null,
- *     parameters?: array<non-empty-string, RemoteConfigParameterShape>}
+ *     parameters?: array<int|non-empty-string, RemoteConfigParameterShape>}
  */
 final class ParameterGroup implements JsonSerializable
 {
     private string $description = '';
 
     /**
-     * @var array<non-empty-string, Parameter>
+     * @var array<int|non-empty-string, Parameter>
      */
     private array $parameters = [];
 
@@ -38,6 +38,20 @@ final class ParameterGroup implements JsonSerializable
     }
 
     /**
+     * @internal
+     * @param non-empty-string $name
+     * @param array<int|non-empty-string, Parameter> $parameters
+     */
+    public static function fromParameters(string $name, string $description, array $parameters): self
+    {
+        $group = new self($name);
+        $group->description = $description;
+        $group->parameters = $parameters;
+
+        return $group;
+    }
+
+    /**
      * @return non-empty-string
      */
     public function name(): string
@@ -51,7 +65,7 @@ final class ParameterGroup implements JsonSerializable
     }
 
     /**
-     * @return array<non-empty-string, Parameter>
+     * @return array<int|non-empty-string, Parameter>
      */
     public function parameters(): array
     {
