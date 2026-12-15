@@ -23,7 +23,6 @@ use Kreait\Firebase\Exception\Auth\UserNotFound;
 use Kreait\Firebase\Exception\Auth\WeakPassword;
 use Kreait\Firebase\Http\ErrorResponseParser;
 use Psr\Http\Client\NetworkExceptionInterface;
-use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
 use function stripos;
@@ -77,14 +76,7 @@ final readonly class AuthApiExceptionConverter
 
     private function convertGuzzleRequestException(RequestException $e): AuthException
     {
-        $message = $e->getMessage();
-        $code = $e->getCode();
-        $response = method_exists($e, 'getResponse') ? $e->getResponse() : null;
-
-        if ($response instanceof ResponseInterface) {
-            $message = $this->responseParser->getErrorReasonFromResponse($response);
-            $code = $response->getStatusCode();
-        }
+        [$message, $code] = $this->responseParser->parseRequestException($e);
 
         foreach (self::ERROR_MAP as $needle => [$exceptionClass, $friendlyMessage]) {
             if (stripos($message, $needle) !== false) {

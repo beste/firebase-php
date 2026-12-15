@@ -13,7 +13,6 @@ use Kreait\Firebase\Exception\RemoteConfig\ValidationFailed;
 use Kreait\Firebase\Exception\RemoteConfig\VersionMismatch;
 use Kreait\Firebase\Http\ErrorResponseParser;
 use Psr\Http\Client\NetworkExceptionInterface;
-use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
 use function stripos;
@@ -55,14 +54,7 @@ final readonly class RemoteConfigApiExceptionConverter
 
     private function convertGuzzleRequestException(RequestException $e): RemoteConfigException
     {
-        $message = $e->getMessage();
-        $code = $e->getCode();
-        $response = method_exists($e, 'getResponse') ? $e->getResponse() : null;
-
-        if ($response instanceof ResponseInterface) {
-            $message = $this->responseParser->getErrorReasonFromResponse($response);
-            $code = $response->getStatusCode();
-        }
+        [$message, $code] = $this->responseParser->parseRequestException($e);
 
         foreach (self::ERROR_MAP as $needle => $exceptionClass) {
             if (stripos($message, $needle) !== false) {

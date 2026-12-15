@@ -247,4 +247,30 @@ final class MessagingApiExceptionConverterTest extends TestCase
         $this->assertInstanceOf(ServerUnavailable::class, $converted);
         $this->assertNotInstanceOf(DateTimeImmutable::class, $converted->retryAfter());
     }
+
+    public function testItHandlesJsonScalarErrorBodies(): void
+    {
+        foreach (['null', '"bad request"', '123', 'false'] as $body) {
+            $converted = $this->converter->convertResponse(new Response(400, [], $body));
+
+            $this->assertInstanceOf(InvalidMessage::class, $converted);
+            $this->assertSame($body, $converted->getMessage());
+            $this->assertSame([], $converted->errors());
+        }
+    }
+
+    public function testRetryAfterSurvivesWithErrorsInBothOrders(): void
+    {
+        $retryAfter = $this->clock->now()->modify('+45 seconds');
+
+        foreach ([new QuotaExceeded('quota'), new ServerUnavailable('unavailable')] as $exception) {
+            $afterErrors = $exception->withRetryAfter($retryAfter)->withErrors(['a' => 1]);
+            $this->assertSame($retryAfter, $afterErrors->retryAfter());
+            $this->assertSame(['a' => 1], $afterErrors->errors());
+
+            $afterRetry = $exception->withErrors(['a' => 1])->withRetryAfter($retryAfter);
+            $this->assertSame($retryAfter, $afterRetry->retryAfter());
+            $this->assertSame(['a' => 1], $afterRetry->errors());
+        }
+    }
 }
