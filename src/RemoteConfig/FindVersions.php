@@ -73,15 +73,11 @@ class FindVersions
             $query->upToVersion = $upTo instanceof VersionNumber ? $upTo : VersionNumber::fromValue($upTo);
         }
 
-        $pageSize = $params['pageSize'] ?? $params['page_size'] ?? null;
-        if ($pageSize !== null && (int) $pageSize >= 1) {
-            $query->pageSize = (int) $pageSize;
-        }
+        $pageSize = (int) ($params['pageSize'] ?? $params['page_size'] ?? 0);
+        $query->pageSize = $pageSize > 0 ? $pageSize : null;
 
-        $limit = $params['limit'] ?? null;
-        if ($limit !== null && (int) $limit >= 1) {
-            $query->limit = (int) $limit;
-        }
+        $limit = (int) ($params['limit'] ?? 0);
+        $query->limit = $limit > 0 ? $limit : null;
 
         return $query;
     }
