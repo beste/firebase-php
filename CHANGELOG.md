@@ -20,6 +20,14 @@ Please update your remote URL if you have forked or cloned the repository.
   and creating an email action link throws `FailedToCreateActionLink`.
 * User updates now accept the UID `"0"` and keep repeated attribute deletions in a JSON list.
 
+### Cloud Messaging
+
+* Validation reports and retries preserve the recipient and payload of raw and custom messages.
+  Custom message snapshots keep empty JSON objects and objects with consecutive keys starting at zero intact.
+* Topic names are checked in full before sending a batch. Both `/topic/` and `/topics/` prefixes are accepted.
+* Topic subscription requests run in batches of up to 25. `unsubscribeFromAllTopics()` processes each token
+  once and returns an error string for that token if a removal fails.
+
 ### Realtime Database
 
 * Fixed `Reference::getChild()` producing a leading double slash in the URI path when called on the root reference.

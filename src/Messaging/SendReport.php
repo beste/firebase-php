@@ -64,9 +64,11 @@ final class SendReport
 
     public function messageTargetWasInvalid(): bool
     {
-        $errorMessage = $this->error instanceof MessagingException ? $this->error->getMessage() : '';
+        if (!($this->error instanceof InvalidMessage)) {
+            return false;
+        }
 
-        return preg_match('/((not.+valid)|invalid).+token/i', $errorMessage) === 1;
+        return preg_match('/((not.+valid)|invalid).+token/i', $this->error->getMessage()) === 1;
     }
 
     public function messageWasInvalid(): bool

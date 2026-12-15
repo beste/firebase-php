@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Kreait\Firebase\Messaging;
 
 use JsonSerializable;
+use Kreait\Firebase\Exception\Messaging\MessagingError;
 use Kreait\Firebase\Util\DT;
+
+use function array_key_exists;
+use function is_array;
 
 /**
  * @see https://developers.google.com/instance-id/reference/server#results
@@ -25,20 +29,39 @@ final readonly class AppInstance implements JsonSerializable
     /**
      * @internal
      *
-     * @param array{
-     *     rel?: array{
-     *         topics?: array<non-empty-string, array{
-     *             addDate?: non-empty-string
-     *         }>
-     *     }, ...
-     * } $rawData
+     * @param array<string, mixed> $rawData
      */
     public static function fromRawData(RegistrationToken $registrationToken, array $rawData): self
     {
         $subscriptions = [];
+        $topics = [];
 
-        foreach ($rawData['rel']['topics'] ?? [] as $topicName => $subscriptionInfo) {
-            $topic = Topic::fromValue($topicName);
+        if (array_key_exists('rel', $rawData)) {
+            if (!is_array($rawData['rel'])) {
+                throw new MessagingError('Unable to parse the response data: expected "rel" to be a JSON object');
+            }
+
+            if (array_key_exists('topics', $rawData['rel'])) {
+                if (!is_array($rawData['rel']['topics'])) {
+                    throw new MessagingError('Unable to parse the response data: expected "rel.topics" to be a JSON object');
+                }
+
+                $topics = $rawData['rel']['topics'];
+            }
+        }
+
+        foreach ($topics as $topicName => $subscriptionInfo) {
+            if (!is_array($subscriptionInfo)) {
+                throw new MessagingError('Unable to parse the response data: expected topic subscription info to be a JSON object');
+            }
+
+            $topicNameString = (string) $topicName;
+
+            if ($topicNameString === '') {
+                throw new MessagingError('Unable to parse the response data: topic name cannot be empty');
+            }
+
+            $topic = Topic::fromValue($topicNameString);
             $addedAt = DT::toUTCDateTimeImmutable($subscriptionInfo['addDate'] ?? null);
             $subscriptions[] = new TopicSubscription($topic, $registrationToken, $addedAt);
         }

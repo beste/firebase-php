@@ -27,7 +27,7 @@ use function implode;
  *     token?: non-empty-string,
  *     topic?: non-empty-string,
  *     condition?: non-empty-string,
- *     data?: MessageData|array<non-empty-string, string>,
+ *     data?: MessageData|array<int|non-empty-string, string>,
  *     notification?: Notification|NotificationShape,
  *     android?: AndroidConfig|AndroidConfigShape,
  *     apns?: ApnsConfig|ApnsConfigShape,
@@ -40,7 +40,7 @@ use function implode;
  *     token?: non-empty-string,
  *     topic?: non-empty-string,
  *     condition?: non-empty-string,
- *     data?: array<non-empty-string, string>,
+ *     data?: array<int|non-empty-string, string>,
  *     notification?: NotificationShape,
  *     android?: AndroidConfigShape,
  *     apns?: ApnsConfigShape,
@@ -110,7 +110,7 @@ final class CloudMessage implements Message
     }
 
     /**
-     * @param MessageData|array<non-empty-string, string> $data
+     * @param MessageData|array<int|non-empty-string, string> $data
      *
      * @throws InvalidArgumentException
      */

@@ -22,15 +22,13 @@ final readonly class Topic implements JsonSerializable, Stringable
      */
     public static function fromValue(string $value): self
     {
-        $value = trim((string) preg_replace('@^/topic/@', '', $value), '/');
+        $value = trim((string) preg_replace('@^/topics?/@', '', $value), '/');
 
         if ($value === '') {
             throw new InvalidArgument('The topic name cannot be empty');
         }
 
-        $check = preg_match('/[^a-zA-Z0-9-_.~]$/', $value);
-
-        if ($check !== false && $check > 0) {
+        if (preg_match('/[^a-zA-Z0-9_.~%-]/', $value) === 1) {
             throw new InvalidArgument(sprintf('Malformed topic name "%s".', $value));
         }
 

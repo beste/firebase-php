@@ -8,6 +8,10 @@ use Beste\Json;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\StreamFactoryInterface;
+use stdClass;
+
+use function array_is_list;
+use function is_array;
 
 /**
  * @internal
@@ -23,7 +27,8 @@ final readonly class RequestFactory
         $this->environmentSupportsHTTP2 = $this->environmentSupportsHTTP2();
     }
 
-    public function createRequest(Message $message, string $projectId, bool $validateOnly): RequestInterface
+    /** @param Message|array<mixed>|stdClass $message */
+    public function createRequest(Message|array|stdClass $message, string $projectId, bool $validateOnly): RequestInterface
     {
         $request = $this->requestFactory
             ->createRequest(
@@ -36,7 +41,7 @@ final readonly class RequestFactory
             $request = $request->withProtocolVersion('2.0');
         }
 
-        $payload = ['message' => $message];
+        $payload = ['message' => $this->normalizeDataMaps($message)];
 
         if ($validateOnly) {
             $payload['validate_only'] = true;
@@ -50,6 +55,66 @@ final readonly class RequestFactory
             ->withHeader('Content-Length', (string) $body->getSize())
             ->withHeader('Accept', 'application/json, text/plain;q=0.9')
         ;
+    }
+
+    /**
+     * @param Message|array<mixed>|stdClass $message
+     *
+     * @return Message|array<mixed>|stdClass
+     */
+    private function normalizeDataMaps(Message|array|stdClass $message): Message|array|stdClass
+    {
+        if (is_array($message)) {
+            if (is_array($message['data'] ?? null) && array_is_list($message['data'])) {
+                $message['data'] = (object) $message['data'];
+            }
+
+            foreach (['android', 'webpush'] as $section) {
+                if (isset($message[$section])) {
+                    $message[$section] = $this->normalizeSectionData($message[$section]);
+                }
+            }
+
+            return $message;
+        }
+
+        if ($message instanceof stdClass) {
+            $copy = clone $message;
+
+            if (is_array($copy->data ?? null) && array_is_list($copy->data)) {
+                $copy->data = (object) $copy->data;
+            }
+
+            foreach (['android', 'webpush'] as $section) {
+                if (isset($copy->{$section})) {
+                    $copy->{$section} = $this->normalizeSectionData($copy->{$section});
+                }
+            }
+
+            return $copy;
+        }
+
+        return $message;
+    }
+
+    private function normalizeSectionData(mixed $section): mixed
+    {
+        if (is_array($section)) {
+            if (is_array($section['data'] ?? null) && array_is_list($section['data'])) {
+                $section['data'] = (object) $section['data'];
+            }
+
+            return $section;
+        }
+
+        if ($section instanceof stdClass && is_array($section->data ?? null) && array_is_list($section->data)) {
+            $copy = clone $section;
+            $copy->data = (object) $copy->data;
+
+            return $copy;
+        }
+
+        return $section;
     }
 
     /**

@@ -16,14 +16,14 @@ use function strtolower;
 final readonly class MessageData implements JsonSerializable
 {
     /**
-     * @param array<non-empty-string, string> $data
+     * @param array<int|non-empty-string, string> $data
      */
     private function __construct(private array $data)
     {
     }
 
     /**
-     * @param array<non-empty-string, string> $data
+     * @param array<int|non-empty-string, string> $data
      */
     public static function fromArray(array $data): self
     {
@@ -37,7 +37,7 @@ final readonly class MessageData implements JsonSerializable
                 );
             }
 
-            $key = self::assertValidKey($key);
+            $key = self::assertValidKey((string) $key);
 
             $validated[$key] = $value;
         }
@@ -46,7 +46,7 @@ final readonly class MessageData implements JsonSerializable
     }
 
     /**
-     * @return array<non-empty-string, string>
+     * @return array<int|non-empty-string, string>
      */
     public function toArray(): array
     {
