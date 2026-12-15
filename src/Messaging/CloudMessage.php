@@ -9,8 +9,8 @@ use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\Messaging\InvalidArgument;
 
 use function array_filter;
-use function array_intersect;
-use function array_keys;
+use function array_flip;
+use function array_intersect_key;
 use function count;
 use function implode;
 
@@ -51,32 +51,28 @@ use function implode;
  */
 final class CloudMessage implements Message
 {
-    private MessageData $data;
-
-    private Notification $notification;
-
-    private AndroidConfig $androidConfig;
-
-    private ApnsConfig $apnsConfig;
-
-    private WebPushConfig $webPushConfig;
-
-    private FcmOptions $fcmOptions;
-
     private function __construct(
         private MessageTarget $target,
+        private MessageData $data,
+        private Notification $notification,
+        private AndroidConfig $androidConfig,
+        private ApnsConfig $apnsConfig,
+        private WebPushConfig $webPushConfig,
+        private FcmOptions $fcmOptions,
     ) {
-        $this->data = MessageData::fromArray([]);
-        $this->notification = Notification::fromArray([]);
-        $this->androidConfig = AndroidConfig::fromArray([]);
-        $this->apnsConfig = ApnsConfig::fromArray([]);
-        $this->webPushConfig = WebPushConfig::fromArray([]);
-        $this->fcmOptions = FcmOptions::fromArray([]);
     }
 
     public static function new(): self
     {
-        return new self(MessageTarget::with(MessageTarget::UNKNOWN, 'unknown'));
+        return new self(
+            MessageTarget::with(MessageTarget::UNKNOWN, 'unknown'),
+            MessageData::fromArray([]),
+            Notification::create(),
+            AndroidConfig::new(),
+            ApnsConfig::new(),
+            WebPushConfig::new(),
+            FcmOptions::create(),
+        );
     }
 
     /**
@@ -84,40 +80,33 @@ final class CloudMessage implements Message
      */
     public static function fromArray(array $data): self
     {
-        if (count(array_intersect(array_keys($data), MessageTarget::TYPES)) > 1) {
+        if ($data === []) {
+            return self::new();
+        }
+
+        if (count(array_intersect_key($data, array_flip(MessageTarget::TYPES))) > 1) {
             throw new InvalidArgument(
                 'A message can only have one of the following targets: '
                 .implode(', ', MessageTarget::TYPES),
             );
         }
 
-        $new = new self(self::determineTargetFromArray($data));
+        $payload = $data['data'] ?? [];
+        $notification = $data['notification'] ?? [];
+        $android = $data['android'] ?? [];
+        $apns = $data['apns'] ?? [];
+        $webPush = $data['webpush'] ?? [];
+        $options = $data['fcm_options'] ?? [];
 
-        if (isset($data['data'])) {
-            $new->data = $data['data'] instanceof MessageData ? $data['data'] : MessageData::fromArray($data['data']);
-        }
-
-        if (isset($data['notification'])) {
-            $new->notification = $data['notification'] instanceof Notification ? $data['notification'] : Notification::fromArray($data['notification']);
-        }
-
-        if (isset($data['android'])) {
-            $new->androidConfig = $data['android'] instanceof AndroidConfig ? $data['android'] : AndroidConfig::fromArray($data['android']);
-        }
-
-        if (isset($data['apns'])) {
-            $new->apnsConfig = $data['apns'] instanceof ApnsConfig ? $data['apns'] : ApnsConfig::fromArray($data['apns']);
-        }
-
-        if (isset($data['webpush'])) {
-            $new->webPushConfig = $data['webpush'] instanceof WebPushConfig ? $data['webpush'] : WebPushConfig::fromArray($data['webpush']);
-        }
-
-        if (isset($data['fcm_options'])) {
-            $new->fcmOptions = $data['fcm_options'] instanceof FcmOptions ? $data['fcm_options'] : FcmOptions::fromArray($data['fcm_options']);
-        }
-
-        return $new;
+        return new self(
+            self::determineTargetFromArray($data),
+            $payload instanceof MessageData ? $payload : MessageData::fromArray($payload),
+            $notification instanceof Notification ? $notification : Notification::fromArray($notification),
+            $android instanceof AndroidConfig ? $android : AndroidConfig::fromArray($android),
+            $apns instanceof ApnsConfig ? $apns : ApnsConfig::fromArray($apns),
+            $webPush instanceof WebPushConfig ? $webPush : WebPushConfig::fromArray($webPush),
+            $options instanceof FcmOptions ? $options : FcmOptions::fromArray($options),
+        );
     }
 
     /**

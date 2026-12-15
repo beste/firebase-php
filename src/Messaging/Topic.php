@@ -15,20 +15,7 @@ use function trim;
 
 final readonly class Topic implements JsonSerializable, Stringable
 {
-    /**
-     * @param non-empty-string $value
-     */
-    private function __construct(private string $value)
-    {
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    public function __toString(): string
-    {
-        return $this->value;
-    }
+    use HasTargetValue;
 
     /**
      * @param non-empty-string $value
@@ -48,18 +35,5 @@ final readonly class Topic implements JsonSerializable, Stringable
         }
 
         return new self($value);
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    public function value(): string
-    {
-        return $this->value;
-    }
-
-    public function jsonSerialize(): string
-    {
-        return $this->value;
     }
 }

@@ -123,9 +123,7 @@ final readonly class Messaging implements Contract\Messaging
 
     public function validateRegistrationTokens(RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array
     {
-        $tokens = RegistrationTokens::fromValue($registrationTokenOrTokens);
-
-        $report = $this->sendMulticast(new RawMessageFromArray([]), $tokens, true);
+        $report = $this->sendMulticast(new RawMessageFromArray([]), $registrationTokenOrTokens, true);
 
         return [
             'valid' => $report->validTokens(),
