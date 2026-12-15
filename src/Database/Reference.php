@@ -16,7 +16,6 @@ use function array_map;
 use function basename;
 use function dirname;
 use function is_array;
-use function ltrim;
 use function sprintf;
 use function trim;
 
@@ -80,7 +79,9 @@ final readonly class Reference implements Stringable
             throw new OutOfRangeException('Cannot get parent of root reference');
         }
 
-        return new self($this->uri->withPath('/'.ltrim(dirname($path), '/')), $this->apiClient);
+        $parent = dirname($path);
+
+        return $parent === '.' ? $this->getRoot() : new self($this->uri->withPath('/'.$parent), $this->apiClient);
     }
 
     /**

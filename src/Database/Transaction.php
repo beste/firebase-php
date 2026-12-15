@@ -7,6 +7,7 @@ namespace Kreait\Firebase\Database;
 use Kreait\Firebase\Exception\Database\ReferenceHasNotBeenSnapshotted;
 use Kreait\Firebase\Exception\Database\TransactionFailed;
 use Kreait\Firebase\Exception\DatabaseException;
+use Kreait\Firebase\Exception\InvalidArgumentException;
 
 use function array_key_exists;
 
@@ -20,7 +21,7 @@ final class Transaction
     /**
      * @internal
      */
-    public function __construct(private readonly ApiClient $apiClient)
+    public function __construct(private readonly ApiClient $apiClient, private readonly ?string $host = null)
     {
     }
 
@@ -29,7 +30,7 @@ final class Transaction
      */
     public function snapshot(Reference $reference): Snapshot
     {
-        $path = $reference->getPath();
+        $path = $this->path($reference);
 
         $result = $this->apiClient->getWithETag($path);
 
@@ -46,8 +47,10 @@ final class Transaction
     {
         $etag = $this->getEtagForReference($reference);
 
+        $path = $this->path($reference);
+
         try {
-            $this->apiClient->setWithEtag($reference->getPath(), $value, $etag);
+            $this->apiClient->setWithEtag($path, $value, $etag);
         } catch (DatabaseException $e) {
             throw TransactionFailed::onReference($reference, $e);
         }
@@ -60,12 +63,22 @@ final class Transaction
     public function remove(Reference $reference): void
     {
         $etag = $this->getEtagForReference($reference);
+        $path = $this->path($reference);
 
         try {
-            $this->apiClient->removeWithEtag($reference->getPath(), $etag);
+            $this->apiClient->removeWithEtag($path, $etag);
         } catch (DatabaseException $e) {
             throw TransactionFailed::onReference($reference, $e);
         }
+    }
+
+    private function path(Reference $reference): string
+    {
+        if ($this->host !== null && $reference->getUri()->getHost() !== $this->host) {
+            throw new InvalidArgumentException('The reference belongs to a different database.');
+        }
+
+        return '/'.$reference->getPath();
     }
 
     /**
@@ -73,7 +86,7 @@ final class Transaction
      */
     private function getEtagForReference(Reference $reference): string
     {
-        $path = $reference->getPath();
+        $path = $this->path($reference);
 
         if (array_key_exists($path, $this->etags)) {
             return $this->etags[$path];
