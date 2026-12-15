@@ -11,7 +11,7 @@ use SensitiveParameter;
  */
 final class SignInWithRefreshToken implements IsTenantAware, SignIn
 {
-    private ?string $tenantId = null;
+    use HasTenantId;
 
     private function __construct(#[SensitiveParameter] private readonly string $refreshToken)
     {
@@ -22,21 +22,8 @@ final class SignInWithRefreshToken implements IsTenantAware, SignIn
         return new self($refreshToken);
     }
 
-    public function withTenantId(string $tenantId): self
-    {
-        $action = clone $this;
-        $action->tenantId = $tenantId;
-
-        return $action;
-    }
-
     public function refreshToken(): string
     {
         return $this->refreshToken;
-    }
-
-    public function tenantId(): ?string
-    {
-        return $this->tenantId;
     }
 }

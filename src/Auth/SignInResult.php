@@ -7,7 +7,6 @@ namespace Kreait\Firebase\Auth;
 use Kreait\Firebase\JWT\Token\Parser;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\UnencryptedToken;
-use stdClass;
 
 use function array_key_exists;
 use function assert;
@@ -124,18 +123,14 @@ final class SignInResult
             return $this->tenantId;
         }
 
-        $idToken = $this->parsedIdToken();
+        $firebaseClaims = $this->parsedIdToken()?->claims()->get('firebase');
 
-        if ($idToken instanceof UnencryptedToken) {
-            $firebaseClaims = $idToken->claims()->get('firebase', new stdClass());
+        if (is_object($firebaseClaims) && property_exists($firebaseClaims, 'tenant')) {
+            return $this->tenantId = $firebaseClaims->tenant;
+        }
 
-            if (is_object($firebaseClaims) && property_exists($firebaseClaims, 'tenant')) {
-                return $this->tenantId = $firebaseClaims->tenant;
-            }
-
-            if (is_array($firebaseClaims) && array_key_exists('tenant', $firebaseClaims)) {
-                return $this->tenantId = $firebaseClaims['tenant'];
-            }
+        if (is_array($firebaseClaims) && array_key_exists('tenant', $firebaseClaims)) {
+            return $this->tenantId = $firebaseClaims['tenant'];
         }
 
         return null;

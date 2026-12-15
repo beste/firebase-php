@@ -9,7 +9,7 @@ namespace Kreait\Firebase\Auth;
  */
 final class SignInAnonymously implements SignIn
 {
-    private ?string $tenantId = null;
+    use HasTenantId;
 
     private function __construct()
     {
@@ -18,18 +18,5 @@ final class SignInAnonymously implements SignIn
     public static function new(): self
     {
         return new self();
-    }
-
-    public function withTenantId(string $tenantId): self
-    {
-        $action = clone $this;
-        $action->tenantId = $tenantId;
-
-        return $action;
-    }
-
-    public function tenantId(): ?string
-    {
-        return $this->tenantId;
     }
 }

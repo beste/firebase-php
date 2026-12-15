@@ -60,8 +60,7 @@ trait EditUserTrait
 
     public function withVerifiedEmail(string $email): self
     {
-        $request = clone $this;
-        $request->email = Email::fromString($email)->value;
+        $request = $this->withEmail($email);
         $request->emailIsVerified = true;
 
         return $request;
@@ -69,8 +68,7 @@ trait EditUserTrait
 
     public function withUnverifiedEmail(string $email): self
     {
-        $request = clone $this;
-        $request->email = Email::fromString($email)->value;
+        $request = $this->withEmail($email);
         $request->emailIsVerified = false;
 
         return $request;

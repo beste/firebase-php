@@ -88,13 +88,7 @@ final readonly class Auth implements Contract\Auth
     {
         $uid = Uid::fromString($uid)->value;
 
-        $userRecord = $this->getUsers([$uid])[$uid] ?? null;
-
-        if ($userRecord !== null) {
-            return $userRecord;
-        }
-
-        throw new UserNotFound("No user with uid '{$uid}' found.");
+        return $this->getUsers([$uid])[$uid] ?? throw new UserNotFound("No user with uid '{$uid}' found.");
     }
 
     public function getUsers(array $uids): array
@@ -205,39 +199,24 @@ final readonly class Auth implements Contract\Auth
 
         $response = $this->client->getUserByEmail($email);
 
-        $userRecord = $this->getFirstUserRecordFromUserListResponse($response);
-
-        if (!($userRecord instanceof UserRecord)) {
-            throw new UserNotFound("No user with email '{$email}' found.");
-        }
-
-        return $userRecord;
+        return $this->getFirstUserRecordFromUserListResponse($response)
+            ?? throw new UserNotFound("No user with email '{$email}' found.");
     }
 
     public function getUserByPhoneNumber(string $phoneNumber): UserRecord
     {
         $response = $this->client->getUserByPhoneNumber($phoneNumber);
 
-        $userRecord = $this->getFirstUserRecordFromUserListResponse($response);
-
-        if (!($userRecord instanceof UserRecord)) {
-            throw new UserNotFound("No user with phone number '{$phoneNumber}' found.");
-        }
-
-        return $userRecord;
+        return $this->getFirstUserRecordFromUserListResponse($response)
+            ?? throw new UserNotFound("No user with phone number '{$phoneNumber}' found.");
     }
 
     public function getUserByProviderUid(string $providerId, string $providerUid): UserRecord
     {
         $response = $this->client->getUserByProviderUid($providerId, $providerUid);
 
-        $userRecord = $this->getFirstUserRecordFromUserListResponse($response);
-
-        if (!($userRecord instanceof UserRecord)) {
-            throw new UserNotFound("No user with federated account ID '{$providerId}:{$providerUid}' found.");
-        }
-
-        return $userRecord;
+        return $this->getFirstUserRecordFromUserListResponse($response)
+            ?? throw new UserNotFound("No user with federated account ID '{$providerId}:{$providerUid}' found.");
     }
 
     public function createAnonymousUser(): UserRecord
@@ -584,48 +563,39 @@ final readonly class Auth implements Contract\Auth
     public function signInWithIdpAccessToken(string $provider, #[SensitiveParameter] Token|string $accessToken, ?string $redirectUrl = null, #[SensitiveParameter] ?string $oauthTokenSecret = null, #[SensitiveParameter] ?string $linkingIdToken = null, #[SensitiveParameter] ?string $rawNonce = null): SignInResult
     {
         $accessToken = $accessToken instanceof Token ? $accessToken->toString() : $accessToken;
-        $redirectUrl = trim($redirectUrl ?? 'http://localhost');
+        $action = $oauthTokenSecret === null
+            ? SignInWithIdpCredentials::withAccessToken($provider, $accessToken)
+            : SignInWithIdpCredentials::withAccessTokenAndOauthTokenSecret($provider, $accessToken, $oauthTokenSecret);
 
-        if ($oauthTokenSecret !== null) {
-            $action = SignInWithIdpCredentials::withAccessTokenAndOauthTokenSecret($provider, $accessToken, $oauthTokenSecret);
-        } else {
-            $action = SignInWithIdpCredentials::withAccessToken($provider, $accessToken);
-        }
-
-        if ($linkingIdToken !== null) {
-            $action = $action->withLinkingIdToken($linkingIdToken);
-        }
-
-        if ($rawNonce !== null) {
-            $action = $action->withRawNonce($rawNonce);
-        }
-
-        $action = $action->withRequestUri($redirectUrl);
-
-        return $this->client->handleSignIn($action);
+        return $this->signInWithIdp($action, $redirectUrl, $linkingIdToken, $rawNonce);
     }
 
     public function signInWithIdpIdToken(string $provider, #[SensitiveParameter] Token|string $idToken, ?string $redirectUrl = null, #[SensitiveParameter] ?string $linkingIdToken = null, #[SensitiveParameter] ?string $rawNonce = null): SignInResult
     {
-        $redirectUrl = trim(($redirectUrl ?? 'http://localhost'));
-
-        if ($idToken instanceof Token) {
-            $idToken = $idToken->toString();
-        }
-
+        $idToken = $idToken instanceof Token ? $idToken->toString() : $idToken;
         $action = SignInWithIdpCredentials::withIdToken($provider, $idToken);
+
+        return $this->signInWithIdp($action, $redirectUrl, $linkingIdToken, $rawNonce);
+    }
+
+    private function signInWithIdp(
+        #[SensitiveParameter]
+        SignInWithIdpCredentials $action,
+        ?string $redirectUrl,
+        #[SensitiveParameter]
+        ?string $linkingIdToken,
+        #[SensitiveParameter]
+        ?string $rawNonce,
+    ): SignInResult {
+        if ($linkingIdToken !== null) {
+            $action = $action->withLinkingIdToken($linkingIdToken);
+        }
 
         if ($rawNonce !== null) {
             $action = $action->withRawNonce($rawNonce);
         }
 
-        if ($linkingIdToken !== null) {
-            $action = $action->withLinkingIdToken($linkingIdToken);
-        }
-
-        $action = $action->withRequestUri($redirectUrl);
-
-        return $this->client->handleSignIn($action);
+        return $this->client->handleSignIn($action->withRequestUri(trim($redirectUrl ?? 'http://localhost')));
     }
 
     public function createSessionCookie(#[SensitiveParameter] Token|string $idToken, DateInterval|int $ttl): string
