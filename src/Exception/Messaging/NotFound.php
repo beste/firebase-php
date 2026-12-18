@@ -51,19 +51,6 @@ final class NotFound extends RuntimeException implements MessagingException
         return $notFound;
     }
 
-    /**
-     * @internal
-     *
-     * @param array<mixed> $errors
-     */
-    public function withErrors(array $errors): self
-    {
-        $new = new self(message: $this->getMessage(), previous: $this->getPrevious());
-        $new->errors = $errors;
-
-        return $new;
-    }
-
     public function token(): ?string
     {
         return $this->token;

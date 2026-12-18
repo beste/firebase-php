@@ -21,4 +21,17 @@ trait HasErrors
     {
         return $this->errors;
     }
+
+    /**
+     * @internal
+     *
+     * @param array<mixed> $errors
+     */
+    public function withErrors(array $errors): static
+    {
+        $new = new static(message: $this->getMessage(), previous: $this->getPrevious());
+        $new->errors = $errors;
+
+        return $new;
+    }
 }

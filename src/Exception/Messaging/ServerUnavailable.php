@@ -20,7 +20,7 @@ final class ServerUnavailable extends RuntimeException implements MessagingExcep
      *
      * @param array<mixed> $errors
      */
-    public function withErrors(array $errors): self
+    public function withErrors(array $errors): static
     {
         $new = new self(message: $this->getMessage(), previous: $this->getPrevious());
         $new->errors = $errors;

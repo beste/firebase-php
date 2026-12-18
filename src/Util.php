@@ -4,8 +4,16 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase;
 
+use Beste\Json;
+use SensitiveParameter;
+use stdClass;
+use UnexpectedValueException;
+
+use function array_is_list;
+use function get_object_vars;
 use function getenv;
 use function in_array;
+use function is_array;
 use function is_string;
 use function putenv;
 
@@ -77,5 +85,74 @@ final class Util
         $host = getenv('FIRESTORE_EMULATOR_HOST');
 
         return !in_array($host, [false, '', '0'], true) ? $host : null;
+    }
+
+    /**
+     * Encodes JSON while redacting the input from exception traces on failure.
+     *
+     * @throws UnexpectedValueException
+     */
+    public static function encodeJson(#[SensitiveParameter] mixed $data, ?int $options = null): string
+    {
+        try {
+            return Json::encode($data, $options);
+        } catch (UnexpectedValueException $e) {
+            throw new UnexpectedValueException($e->getMessage());
+        }
+    }
+
+    /**
+     * Decodes JSON while exposing the true runtime mixed type (including JSON scalars).
+     *
+     * @throws UnexpectedValueException
+     */
+    public static function decodeJson(#[SensitiveParameter] string $json, bool $forceArray = true): mixed
+    {
+        return Json::decode($json, $forceArray);
+    }
+
+    /**
+     * Ensures an array encodes as a JSON object without dropping NUL-prefixed keys.
+     *
+     * @param array<mixed> $data
+     *
+     * @return array<mixed>|stdClass
+     */
+    public static function jsonObject(#[SensitiveParameter] array $data): array|stdClass
+    {
+        return array_is_list($data) ? (object) $data : $data;
+    }
+
+    /**
+     * Recursively converts a JSON-decoded stdClass tree into an associative array.
+     *
+     * @return array<mixed>
+     */
+    public static function objectToArray(#[SensitiveParameter] stdClass $object): array
+    {
+        $result = [];
+
+        foreach (get_object_vars($object) as $key => $value) {
+            $result[$key] = self::convertDecodedValue($value);
+        }
+
+        return $result;
+    }
+
+    private static function convertDecodedValue(#[SensitiveParameter] mixed $value): mixed
+    {
+        if ($value instanceof stdClass) {
+            return self::objectToArray($value);
+        }
+
+        if (is_array($value)) {
+            foreach ($value as $key => $item) {
+                $value[$key] = self::convertDecodedValue($item);
+            }
+
+            return $value;
+        }
+
+        return $value;
     }
 }

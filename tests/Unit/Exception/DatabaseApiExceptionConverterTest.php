@@ -13,11 +13,16 @@ use Kreait\Firebase\Exception\Database\ApiConnectionFailed;
 use Kreait\Firebase\Exception\Database\DatabaseError;
 use Kreait\Firebase\Exception\Database\DatabaseNotFound;
 use Kreait\Firebase\Exception\Database\PermissionDenied;
+use Kreait\Firebase\Exception\Database\PreconditionFailed;
 use Kreait\Firebase\Exception\DatabaseApiExceptionConverter;
 use Kreait\Firebase\Http\ErrorResponseParser;
 use Kreait\Firebase\Tests\CreatesRequestExceptions;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
+
+use function ini_get;
+use function ini_set;
+use function print_r;
 
 /**
  * @internal
@@ -128,5 +133,32 @@ final class DatabaseApiExceptionConverterTest extends TestCase
         $result = $this->converter->convertException($e);
 
         $this->assertSame($body, $result->getMessage());
+    }
+
+    public function testItConvertsA412ResponseWithoutExposingItsBody(): void
+    {
+        $sentinel = 'secret-db-value-sentinel';
+        $e = new ClientException(
+            'Precondition Failed: '.$sentinel,
+            $this->request,
+            new Response(412, [], '{"secret":"'.$sentinel.'"}'),
+        );
+
+        $previous = ini_get('zend.exception_ignore_args');
+        ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $result = $this->converter->convertException($e);
+
+            $this->assertInstanceOf(PreconditionFailed::class, $result);
+            $this->assertSame('Precondition failed', $result->getMessage());
+            $this->assertStringNotContainsString($sentinel, $result->getMessage());
+            $this->assertNull($result->getPrevious());
+            $this->assertStringNotContainsString($sentinel, print_r($result->getTrace(), true));
+        } finally {
+            if ($previous !== false) {
+                ini_set('zend.exception_ignore_args', $previous);
+            }
+        }
     }
 }
