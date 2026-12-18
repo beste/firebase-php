@@ -165,7 +165,7 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
      *
      * @throws AppCheckError
      */
-    private function appCheckTokenFromArray(array $data): AppCheckToken
+    private function appCheckTokenFromArray(#[SensitiveParameter] array $data): AppCheckToken
     {
         $token = $data['token'] ?? null;
         $ttl = $data['ttl'] ?? null;
@@ -182,7 +182,7 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
      *
      * @throws AppCheckError
      */
-    private function debugTokenFromArray(mixed $data, #[SensitiveParameter] ?string $token = null): DebugToken
+    private function debugTokenFromArray(#[SensitiveParameter] mixed $data, #[SensitiveParameter] ?string $token = null): DebugToken
     {
         if (!is_array($data)) {
             throw new AppCheckError('The App Check API returned an invalid debug token payload.');

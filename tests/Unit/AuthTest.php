@@ -26,6 +26,7 @@ use Kreait\Firebase\Auth\Event\UserCreated;
 use Kreait\Firebase\Auth\Event\UserDeleted;
 use Kreait\Firebase\Auth\Event\UsersDeleted;
 use Kreait\Firebase\Auth\Event\UserUpdated;
+use Kreait\Firebase\Auth\MfaInfo;
 use Kreait\Firebase\Auth\SendActionLink\FailedToSendActionLink;
 use Kreait\Firebase\Auth\SignIn\FailedToSignIn;
 use Kreait\Firebase\Auth\SignIn\GuzzleHandler;
@@ -41,6 +42,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\RequestInterface;
+use Throwable;
 use UnexpectedValueException;
 
 use function array_keys;
@@ -196,13 +198,16 @@ final class AuthTest extends TestCase
     {
         $requests = [];
         $auth = $this->createRecordingAuth('tenant-1', [
-            new Response(200, [], '{"userInfo":[{"localId":"u1","createdAt":"0"}]}'),
+            new Response(200, [], '{"userInfo":[{"localId":"u1","createdAt":0},{"localId":"u2","createdAt":"0"}]}'),
         ], $requests);
 
         $query = UserQuery::all()->withFilter(UserQuery::FILTER_EMAIL, 'user@example.com')->withOffset(0);
         $users = $auth->queryUsers($query);
 
+        $this->assertSame(['u1', 'u2'], array_keys($users));
         $this->assertSame('u1', $users['u1']->uid);
+        $this->assertFalse($users['u1']->emailVerified);
+        $this->assertFalse($users['u1']->disabled);
         $this->assertStringEndsWith('/projects/project-id/tenants/tenant-1/accounts:query', $requests[0]->getUri()->getPath());
         $body = Json::decode((string) $requests[0]->getBody(), true);
         $this->assertTrue($body['returnUserInfo']);
@@ -637,7 +642,7 @@ final class AuthTest extends TestCase
         $stack = HandlerStack::create(new MockHandler([
             new Response(200, [], '{"localId":"u1"}'),
             new Response(200, [], '{"users":[{"localId":"u1","createdAt":"0","customAttributes":"{\"0\":\"x\"}"}]}'),
-            new Response(403, [], '{"error":{"message":"PERMISSION_DENIED"}}'),
+            new Response(400, [], '{"error":{"message":"INVALID_ARGUMENT"}}'),
         ]));
         $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
             $requests[] = $request;
@@ -670,6 +675,92 @@ final class AuthTest extends TestCase
 
         $this->expectException(AuthError::class);
         $auth->deleteUsers(['u1', 'u2']);
+    }
+
+    public function testUserRecordRejectsMalformedMfaInfoAndParsesValidMfaLists(): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"1700000000000","mfaInfo":{"mfaEnrollmentId":"mfa-1"}}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"1700000000000","mfaInfo":{}}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"1700000000000","mfaInfo":{"0":{"mfaEnrollmentId":"first"}}}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"1700000000000","mfaInfo":false}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"1700000000000","mfaInfo":[null]}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"1700000000000","mfaInfo":[[]]}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"1700000000000"},{"localId":"u2","createdAt":"1700000000000","mfaInfo":{}}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":""}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"not-a-date"}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"1700000000000","mfaInfo":[]}]}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"1700000000000","mfaInfo":[{"mfaEnrollmentId":"mfa-1","phoneInfo":"+15551234567"}]}]}'),
+        ], $requests);
+
+        foreach ([0, 1, 2, 3, 4, 5, 6] as $attempt) {
+            try {
+                $auth->getUser('u1');
+                $this->fail('Expected AuthError for malformed mfaInfo case #'.$attempt);
+            } catch (AuthError) {
+                // Expected
+            }
+        }
+
+        try {
+            $auth->getUser('u1');
+            $this->fail('Expected AuthError for empty createdAt.');
+        } catch (AuthError $e) {
+            $this->assertNull($e->getPrevious());
+        }
+
+        try {
+            $auth->getUser('u1');
+            $this->fail('Expected AuthError for unparseable createdAt.');
+        } catch (AuthError $e) {
+            $this->assertInstanceOf(Throwable::class, $e->getPrevious());
+        }
+
+        $this->assertNull($auth->getUser('u1')->mfaInfo);
+
+        $enrolled = $auth->getUser('u1');
+        $this->assertInstanceOf(MfaInfo::class, $enrolled->mfaInfo);
+        $this->assertSame('mfa-1', $enrolled->mfaInfo->mfaEnrollmentId);
+        $this->assertSame('+15551234567', $enrolled->mfaInfo->phoneInfo);
+
+        // Also cover direct UserRecord::fromResponseData() validation for non-list / non-array shapes
+        foreach ([
+            ['localId' => 'u1', 'createdAt' => '1700000000000', 'mfaInfo' => ['mfaEnrollmentId' => 'mfa-1']],
+            ['localId' => 'u1', 'createdAt' => '1700000000000', 'mfaInfo' => false],
+            ['localId' => 'u1', 'createdAt' => '1700000000000', 'mfaInfo' => [null]],
+        ] as $index => $payload) {
+            try {
+                UserRecord::fromResponseData($payload);
+                $this->fail('Expected AuthError for direct UserRecord::fromResponseData case #'.$index);
+            } catch (AuthError) {
+                // Expected
+            }
+        }
+    }
+
+    public function testDeleteUsersCountsAndConfirmPasswordResetDefaultRevocation(): void
+    {
+        $requests = [];
+        $auth = $this->createRecordingAuth(null, [
+            new Response(200, [], '{"errors":[{"index":0,"localId":"u1","message":"NOT_FOUND"}]}'),
+            new Response(200, [], '{"errors":[{"index":0,"localId":"u1","message":"ERR_0"},{"index":1,"localId":"u2","message":"ERR_1"}]}'),
+            new Response(200, [], '{"email":"user@example.com"}'),
+            new Response(200, [], '{"users":[{"localId":"u1","createdAt":"0"}]}'),
+            new Response(200, [], '{"localId":"u1"}'),
+        ], $requests);
+
+        $partial = $auth->deleteUsers(['u1', 'u2']);
+        $this->assertSame(1, $partial->successCount());
+        $this->assertSame(1, $partial->failureCount());
+
+        $allFailed = $auth->deleteUsers(['u1', 'u2']);
+        $this->assertSame(0, $allFailed->successCount());
+        $this->assertSame(2, $allFailed->failureCount());
+
+        $this->assertSame('user@example.com', $auth->confirmPasswordReset('oob-code', 'new-secret'));
+        $this->assertCount(5, $requests);
+        $this->assertStringEndsWith('/accounts:update', $requests[4]->getUri()->getPath());
     }
 
     /**

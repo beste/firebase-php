@@ -18,4 +18,9 @@ final class TagColorTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         new TagColor('foo');
     }
+
+    public function testCreateNormalizesCase(): void
+    {
+        $this->assertSame('BLUE', (new TagColor('blue'))->value());
+    }
 }

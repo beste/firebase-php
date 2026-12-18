@@ -34,7 +34,7 @@ final class DT
             return DateTimeImmutable::createFromInterface($value)->setTimezone($utc);
         }
 
-        if ($value === null || $value === 0 || is_bool($value)) {
+        if ($value === null || is_bool($value)) {
             return (new DateTimeImmutable('@0'))->setTimezone($utc);
         }
 

@@ -8,6 +8,7 @@ use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\JWT\Token\Parser;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\UnencryptedToken;
+use SensitiveParameter;
 
 use function array_key_exists;
 use function assert;
@@ -64,7 +65,7 @@ final class SignInResult
     /**
      * @param array<non-empty-string, mixed> $data
      */
-    public static function fromData(array $data): self
+    public static function fromData(#[SensitiveParameter] array $data): self
     {
         $instance = new self();
 
@@ -97,7 +98,7 @@ final class SignInResult
      *
      * @return non-empty-string|null
      */
-    private static function extractOptionalToken(array $data, string $primaryKey, string $secondaryKey): ?string
+    private static function extractOptionalToken(#[SensitiveParameter] array $data, string $primaryKey, string $secondaryKey): ?string
     {
         $value = $data[$primaryKey] ?? $data[$secondaryKey] ?? null;
 

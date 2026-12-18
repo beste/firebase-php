@@ -116,10 +116,12 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
 
                 try {
                     /** @var array{versionNumber: non-empty-string, updateTime: non-empty-string, updateUser: array{name?: non-empty-string, email?: non-empty-string, imageUrl?: non-empty-string}, description?: string|null, updateOrigin: non-empty-string, updateType: non-empty-string, rollbackSource?: non-empty-string} $versionData */
-                    yield Version::fromArray($versionData);
+                    $version = Version::fromArray($versionData);
                 } catch (Throwable $e) {
                     throw new RemoteConfigError('Unable to parse Remote Config version data: '.$e->getMessage(), previous: $e);
                 }
+
+                yield $version;
 
                 if ($count === $limit) {
                     return;
@@ -168,7 +170,7 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
      */
     private function assertValidTemplateObject(stdClass $decoded): void
     {
-        if (property_exists($decoded, 'conditions') && $decoded->conditions !== null) {
+        if (isset($decoded->conditions)) {
             if (!is_array($decoded->conditions)) {
                 throw new RemoteConfigError('Expected API response field "conditions" to be a list.');
             }
@@ -180,7 +182,7 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
             }
         }
 
-        if (property_exists($decoded, 'parameters') && $decoded->parameters !== null) {
+        if (isset($decoded->parameters)) {
             if (!($decoded->parameters instanceof stdClass)) {
                 throw new RemoteConfigError('Expected API response field "parameters" to be a JSON object.');
             }
@@ -188,7 +190,7 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
             $this->assertValidParametersMap($decoded->parameters);
         }
 
-        if (property_exists($decoded, 'parameterGroups') && $decoded->parameterGroups !== null) {
+        if (isset($decoded->parameterGroups)) {
             if (!($decoded->parameterGroups instanceof stdClass)) {
                 throw new RemoteConfigError('Expected API response field "parameterGroups" to be a JSON object.');
             }
@@ -198,7 +200,7 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
                     throw new RemoteConfigError('Expected each Remote Config parameter group to be a JSON object.');
                 }
 
-                if (property_exists($group, 'parameters') && $group->parameters !== null) {
+                if (isset($group->parameters)) {
                     if (!($group->parameters instanceof stdClass)) {
                         throw new RemoteConfigError('Expected grouped "parameters" to be a JSON object.');
                     }
@@ -208,7 +210,7 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
             }
         }
 
-        if (property_exists($decoded, 'version') && $decoded->version !== null && !($decoded->version instanceof stdClass)) {
+        if (isset($decoded->version) && !($decoded->version instanceof stdClass)) {
             throw new RemoteConfigError('Expected API response field "version" to be a JSON object.');
         }
     }
@@ -223,7 +225,7 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
                 throw new RemoteConfigError('Expected each Remote Config parameter to be a JSON object.');
             }
 
-            if (property_exists($parameter, 'conditionalValues') && $parameter->conditionalValues !== null) {
+            if (isset($parameter->conditionalValues)) {
                 if (!($parameter->conditionalValues instanceof stdClass)) {
                     throw new RemoteConfigError('Expected parameter "conditionalValues" to be a JSON object.');
                 }

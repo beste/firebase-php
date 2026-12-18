@@ -71,6 +71,21 @@ final class SourceTest extends TestCase
 
         try {
             $this->expectException(InvalidArgumentException::class);
+            $this->expectExceptionMessage('is empty');
+            Source::parse($path);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function testItReadsOneByteFilesInsteadOfTreatingThemAsEmpty(): void
+    {
+        $path = sys_get_temp_dir().'/'.uniqid(base64_encode(__METHOD__), true).'.json';
+        file_put_contents($path, '{');
+
+        try {
+            $this->expectException(InvalidArgumentException::class);
+            $this->expectExceptionMessage('Invalid JSON source');
             Source::parse($path);
         } finally {
             unlink($path);

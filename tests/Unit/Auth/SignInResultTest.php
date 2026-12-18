@@ -45,6 +45,12 @@ final class SignInResultTest extends TestCase
         $this->assertSame('some-id', $result->firebaseUserId());
     }
 
+    public function testItParsesZeroAndNumericStringExpiresInValues(): void
+    {
+        $this->assertNull(SignInResult::fromData(['expiresIn' => 0])->ttl());
+        $this->assertSame(3600, SignInResult::fromData(['expiresIn' => '3600'])->ttl());
+    }
+
     /**
      * @return Iterator<(array<int, array<string, int>> | array<int, array<string, string>>)>
      */

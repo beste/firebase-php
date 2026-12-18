@@ -6,6 +6,7 @@ namespace Kreait\Firebase\Tests\Unit;
 
 use Beste\Json;
 use DateTimeImmutable;
+use Generator;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -30,6 +31,7 @@ use Kreait\Firebase\RemoteConfig\ParameterGroup;
 use Kreait\Firebase\RemoteConfig\Template;
 use Kreait\Firebase\RemoteConfig\Version;
 use Kreait\Firebase\RemoteConfig\VersionNumber;
+use LogicException;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -91,6 +93,7 @@ final class RemoteConfigTest extends TestCase
             new Response(200, ['ETag' => 'e1'], $this->templateResponse('5')),
             new Response(200, ['ETag' => 'e2'], $this->templateResponse('5')),
             new Response(200, ['ETag' => 'e3'], $this->templateResponse('5')),
+            new Response(200, ['ETag' => 'e4'], $this->templateResponse('5')),
             new Response(200, [], Json::encode([
                 'versions' => [Json::decode($this->templateResponse('5'), true)['version']],
                 'nextPageToken' => 'page2',
@@ -114,6 +117,7 @@ final class RemoteConfigTest extends TestCase
         $version = $template->version();
         $this->assertInstanceOf(Version::class, $version);
 
+        $this->assertSame('5', (string) $remoteConfig->get($version)->version()?->versionNumber());
         $this->assertSame('5', (string) $remoteConfig->get($version->versionNumber())->version()?->versionNumber());
         $this->assertSame('5', (string) $remoteConfig->get('5')->version()?->versionNumber());
 
@@ -259,6 +263,7 @@ final class RemoteConfigTest extends TestCase
             new Response(200, [], '{"parameters":{"a":false}}'),
             new Response(200, [], '{"parameters":{"a":{"conditionalValues":123}}}'),
             new Response(200, [], '{"parameterGroups":{"g":{"parameters":"bad"}}}'),
+            new Response(200, [], '{"parameterGroups":{"g":{"parameters":{"p":{"conditionalValues":123}}}}}'),
             new Response(200, [], '<html>bad</html>'),
             new Response(200, [], '{"versions":null}'),
             new Response(200, [], '{"versions":{}}'),
@@ -283,6 +288,7 @@ final class RemoteConfigTest extends TestCase
             static fn(): Template => $remoteConfig->get(),
             static fn(): Template => $remoteConfig->get(),
             static fn(): Template => $remoteConfig->get(),
+            static fn(): Template => $remoteConfig->get(),
             static fn(): array => iterator_to_array($remoteConfig->listVersions()),
             static fn(): array => iterator_to_array($remoteConfig->listVersions()),
             static fn(): array => iterator_to_array($remoteConfig->listVersions()),
@@ -297,10 +303,37 @@ final class RemoteConfigTest extends TestCase
         }
 
         $this->assertSame([], iterator_to_array($remoteConfig->listVersions()));
-        $this->assertCount(11, $requests);
+        $this->assertCount(12, $requests);
 
         $this->expectException(RemoteConfigError::class);
         iterator_to_array($remoteConfig->listVersions());
+    }
+
+    public function testListVersionsPropagatesExceptionsThrownIntoGenerator(): void
+    {
+        $remoteConfig = new RemoteConfig(
+            new ApiClient(
+                'project-id',
+                new Client([
+                    'handler' => new MockHandler([
+                        new Response(200, [], Json::encode([
+                            'versions' => [Json::decode($this->templateResponse('5'), true)['version']],
+                        ])),
+                    ]),
+                ]),
+                new RemoteConfigApiExceptionConverter(new ErrorResponseParser()),
+            ),
+        );
+
+        $versions = $remoteConfig->listVersions();
+        $this->assertInstanceOf(Generator::class, $versions);
+        $current = $versions->current();
+        $this->assertInstanceOf(Version::class, $current);
+        $this->assertSame('5', (string) $current->versionNumber());
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('cancelled');
+        $versions->throw(new LogicException('cancelled'));
     }
 
     public function testPublishStillFailsWhenClientDisablesHttpErrors(): void
@@ -309,12 +342,22 @@ final class RemoteConfigTest extends TestCase
             new ApiClient(
                 'project-id',
                 new Client([
-                    'handler' => new MockHandler([new Response(403, [], '{"error":{"message":"PERMISSION_DENIED"}}')]),
+                    'handler' => new MockHandler([
+                        new Response(400, [], '{"error":{"message":"INVALID_ARGUMENT"}}'),
+                        new Response(403, [], '{"error":{"message":"PERMISSION_DENIED"}}'),
+                    ]),
                     'http_errors' => false,
                 ]),
                 new RemoteConfigApiExceptionConverter(new ErrorResponseParser()),
             ),
         );
+
+        try {
+            $remoteConfig->publish(Template::new());
+            $this->fail('Expected RemoteConfigError on 400 response.');
+        } catch (RemoteConfigError) {
+            // Expected
+        }
 
         $this->expectException(PermissionDenied::class);
         $remoteConfig->publish(Template::new());

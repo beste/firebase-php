@@ -47,6 +47,7 @@ final class ReferenceTest extends TestCase
     {
         $root = $this->database->getReference();
         $this->assertNull($root->getKey());
+        $this->assertSame('', $this->database->getReference('   ')->getPath());
         $this->assertSame((string) $root, (string) $root->getChild('users')->getParent());
         $this->assertSame('', $root->getPath());
         $this->assertSame('https://project.firebaseio.com/', (string) $root);
@@ -132,11 +133,16 @@ final class ReferenceTest extends TestCase
             new Response(200, [], '<html>bad</html>'),
             new Response(200, [], '{}'),
             new Response(200, [], '{"name":null}'),
+            new Response(200, [], '{"name":""}'),
             new Response(200, [], 'null'),
+            new Response(200, [], 'null'),
+            new Response(200, [], '{"name":"-N123"}'),
         );
 
         foreach ([
             fn(): mixed => $this->database->getReference('items')->getValue(),
+            fn(): Reference => $this->database->getReference('items')->push(['a' => 1]),
+            fn(): Reference => $this->database->getReference('items')->push(['a' => 1]),
             fn(): Reference => $this->database->getReference('items')->push(['a' => 1]),
             fn(): Reference => $this->database->getReference('items')->push(['a' => 1]),
             $this->database->getRuleSet(...),
@@ -149,6 +155,25 @@ final class ReferenceTest extends TestCase
             }
         }
 
+        $this->assertSame('items/-N123', $this->database->getReference('items')->push(['a' => 1])->getPath());
         $this->assertCount(0, $this->mock);
+    }
+
+    public function testApiClientFailsOn400WhenClientDisablesHttpErrors(): void
+    {
+        $database = new Database(
+            new Uri('https://project.firebaseio.com'),
+            new ApiClient(
+                new Client([
+                    'handler' => new MockHandler([new Response(400, [], '{"error":"Bad request"}')]),
+                    'http_errors' => false,
+                ]),
+                UrlBuilder::create('https://project.firebaseio.com'),
+                new DatabaseApiExceptionConverter(new ErrorResponseParser()),
+            ),
+        );
+
+        $this->expectException(DatabaseError::class);
+        $database->getReference('items')->getValue();
     }
 }

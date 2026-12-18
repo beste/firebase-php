@@ -740,8 +740,24 @@ final readonly class Auth implements Contract\Auth
             throw new AuthError('Unable to parse the response data: expected a JSON object');
         }
 
-        if ($listField !== null && property_exists($decoded, $listField) && !is_array($decoded->{$listField})) {
-            throw new AuthError("Expected API response field \"{$listField}\" to be a list.");
+        if ($listField !== null && property_exists($decoded, $listField)) {
+            if (!is_array($decoded->{$listField})) {
+                throw new AuthError("Expected API response field \"{$listField}\" to be a list.");
+            }
+
+            foreach ($decoded->{$listField} as $entry) {
+                if (!($entry instanceof stdClass) || !isset($entry->mfaInfo)) {
+                    continue;
+                }
+
+                if (!is_array($entry->mfaInfo)) {
+                    throw new AuthError('Expected user record field "mfaInfo" to be a list.');
+                }
+
+                if ($entry->mfaInfo !== [] && !($entry->mfaInfo[0] instanceof stdClass)) {
+                    throw new AuthError('Expected user record "mfaInfo" entry to be a JSON object.');
+                }
+            }
         }
 
         return Json::decode($body, true);

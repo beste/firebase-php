@@ -107,6 +107,7 @@ final class ApiClientTest extends TestCase
     public function testReplayProtectionStillFailsWhenClientDisablesHttpErrors(): void
     {
         $mock = new MockHandler([
+            new Response(400, [], '{"error":{"message":"Bad Request"}}'),
             new Response(403, [], '{"error":{"message":"Denied"}}'),
         ]);
         $client = new ApiClient(
@@ -117,6 +118,13 @@ final class ApiClientTest extends TestCase
             ]),
             new AppCheckApiExceptionConverter(new ErrorResponseParser()),
         );
+
+        try {
+            $client->verifyReplayProtection('token', 'project-id');
+            $this->fail('Expected AppCheckError on 400 response.');
+        } catch (AppCheckError) {
+            // Expected
+        }
 
         $this->expectException(PermissionDenied::class);
         $client->verifyReplayProtection('token', 'project-id');

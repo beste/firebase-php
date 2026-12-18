@@ -69,9 +69,14 @@ final readonly class AppInstanceApiClient
      */
     private function updateTopicSubscriptions(string $endpoint, array $topics, RegistrationTokens $tokens): array
     {
+        $uniqueTopics = [];
+        foreach ($topics as $topic) {
+            $uniqueTopics[$topic->value()] = $topic;
+        }
+
         $tokenStrings = $tokens->asStrings();
         $result = [];
-        foreach (array_chunk($topics, self::MAX_CONCURRENT_REQUESTS) as $batch) {
+        foreach (array_chunk($uniqueTopics, self::MAX_CONCURRENT_REQUESTS) as $batch) {
             foreach ($this->updateTopicBatch($endpoint, $batch, $tokenStrings) as $name => $response) {
                 $result[$name] = $response;
             }

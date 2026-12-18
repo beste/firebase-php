@@ -11,8 +11,10 @@ use Kreait\Firebase\Util\DT;
 use stdClass;
 use UnexpectedValueException;
 
+use function array_is_list;
 use function array_key_exists;
 use function array_map;
+use function is_array;
 use function is_int;
 use function is_string;
 
@@ -118,9 +120,25 @@ final readonly class UserRecord
             $customClaims = [];
         }
 
+        $firstMfaInfo = null;
+
+        if (isset($data['mfaInfo'])) {
+            if (!is_array($data['mfaInfo']) || !array_is_list($data['mfaInfo'])) {
+                throw new AuthError('Expected user record field "mfaInfo" to be a list.');
+            }
+
+            if ($data['mfaInfo'] !== []) {
+                if (!is_array($data['mfaInfo'][0])) {
+                    throw new AuthError('Expected user record "mfaInfo" entry to be an array.');
+                }
+
+                /** @var MfaInfoResponseShape $firstMfaInfo */
+                $firstMfaInfo = $data['mfaInfo'][0];
+            }
+        }
+
         /** @var UserRecordResponseShape $data */
         $providerUserInfo = array_map(UserInfo::fromResponseData(...), $data['providerUserInfo'] ?? []);
-        $firstMfaInfo = $data['mfaInfo'][0] ?? null;
 
         return new self(
             $localId,

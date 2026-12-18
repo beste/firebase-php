@@ -41,7 +41,7 @@ final readonly class ApiClient
      *
      * @return AppCheckTokenShape
      */
-    public function exchangeCustomToken(string $appId, string $customToken): array
+    public function exchangeCustomToken(string $appId, #[SensitiveParameter] string $customToken): array
     {
         /** @var AppCheckTokenShape */
         return $this->requestJson('POST', 'apps/'.$appId.':exchangeCustomToken', ['customToken' => $customToken]);
@@ -144,7 +144,7 @@ final readonly class ApiClient
      *
      * @return array<mixed>
      */
-    private function requestJson(string $method, string $path, ?array $body = null, array $query = [], ?string $listField = null): array
+    private function requestJson(string $method, string $path, #[SensitiveParameter] ?array $body = null, array $query = [], ?string $listField = null): array
     {
         $options = [];
 
@@ -184,7 +184,7 @@ final readonly class ApiClient
      *
      * @throws AppCheckException
      */
-    private function request(string $method, string $path, array $options = []): ResponseInterface
+    private function request(string $method, string $path, #[SensitiveParameter] array $options = []): ResponseInterface
     {
         $options['http_errors'] = true;
 

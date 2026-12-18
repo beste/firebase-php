@@ -123,8 +123,8 @@ final class QueryTest extends TestCase
         $this->assertStringContainsString('endBefore=%22value%22', (string) $this->ref->endBefore('value'));
         $this->assertStringContainsString('equalTo=1', (string) $this->ref->equalTo(1));
         $this->assertStringContainsString('equalTo=%22value%22', (string) $this->ref->equalTo('value'));
-        $this->assertStringContainsString('limitToFirst=3', (string) $this->ref->limitToFirst(3));
-        $this->assertStringContainsString('limitToLast=3', (string) $this->ref->limitToLast(3));
+        $this->assertStringContainsString('limitToFirst=1', (string) $this->ref->limitToFirst(1));
+        $this->assertStringContainsString('limitToLast=1', (string) $this->ref->limitToLast(1));
         $this->assertStringContainsString('shallow=true', (string) $this->ref->shallow());
     }
 

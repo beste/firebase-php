@@ -68,7 +68,7 @@ final class UpdateUser implements JsonSerializable
                 'deleteemail', 'removeemail' => $request->withRemovedEmail(),
                 'deleteattribute', 'deleteattributes' => self::applyDeletedAttributes($request, (array) $value),
                 'customattributes', 'customclaims' => $request->withCustomAttributes($value),
-                'phonenumber', 'phone' => in_array($value, [false, null, ''], true) ? $request->withRemovedPhoneNumber() : $request,
+                'phonenumber', 'phone' => in_array($value, [null, ''], true) ? $request->withRemovedPhoneNumber() : $request,
                 'deletephone', 'deletephonenumber', 'removephone', 'removephonenumber' => $request->withRemovedPhoneNumber(),
                 'deleteprovider', 'deleteproviders', 'removeprovider', 'removeproviders' => self::applyDeletedProviders($request, $value),
                 'resetmultifactor' => $value === true ? $request->resetMultiFactor() : $request,

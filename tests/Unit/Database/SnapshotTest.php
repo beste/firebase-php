@@ -65,9 +65,11 @@ final class SnapshotTest extends TestCase
         $this->assertSame('childKey', $child->getKey());
         $this->assertSame('value', $child->getValue());
         $this->assertSame(42, $snapshot->getChild('nested/deep')->getValue());
+        $this->assertSame(42, $snapshot->getChild('/nested/deep/')->getValue());
         $this->assertNull($snapshot->getChild('absent')->getValue());
 
         $this->assertTrue($snapshot->hasChild('123'));
+        $this->assertTrue($snapshot->hasChild('/nested/deep/'));
         $this->assertTrue($snapshot->hasChild('-abc'));
         $this->assertFalse($snapshot->hasChild('absent'));
     }

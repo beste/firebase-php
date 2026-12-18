@@ -10,6 +10,8 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
+use GuzzleHttp\Promise\Promise;
+use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
@@ -45,6 +47,7 @@ use UnexpectedValueException;
 use function array_fill;
 use function array_keys;
 use function count;
+use function max;
 
 /**
  * @internal
@@ -857,6 +860,73 @@ final class MessagingTest extends TestCase
         $this->assertSame(['token' => 'INTERNAL'], $result['topic'.$limit]);
     }
 
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function testTopicChangesDeduplicateNormalizedAliasesAndBoundInFlightRequests(bool $subscribe): void
+    {
+        $limit = AppInstanceApiClient::MAX_CONCURRENT_REQUESTS;
+        $topics = [
+            ...array_fill(0, ($limit * 2) + 1, 'news'),
+            '/topic/news',
+            '/topics/news',
+            '/topic/alerts',
+            '/topics/alerts',
+        ];
+        for ($i = 0; $i < $limit; ++$i) {
+            $topics[] = 'topic'.$i;
+        }
+
+        $state = new class {
+            public int $started = 0;
+
+            public int $inFlight = 0;
+
+            public int $peakInFlight = 0;
+
+            /** @var list<string> */
+            public array $requestedTopics = [];
+        };
+
+        $handler = static function (RequestInterface $request) use ($state): PromiseInterface {
+            ++$state->started;
+            ++$state->inFlight;
+            $state->peakInFlight = max($state->peakInFlight, $state->inFlight);
+
+            /** @var array{to: string} $body */
+            $body = Json::decode((string) $request->getBody(), true);
+            $state->requestedTopics[] = $body['to'];
+
+            $promise = new Promise(static function () use (&$promise, $state): void {
+                --$state->inFlight;
+                if ($promise instanceof Promise) {
+                    $promise->resolve(new Response(200, [], '{"results":[{}]}'));
+                }
+            });
+
+            return $promise;
+        };
+
+        $client = new Client(['handler' => HandlerStack::create($handler)]);
+        $converter = new MessagingApiExceptionConverter();
+        $messaging = new Messaging(
+            new ApiClient($client, 'project-id', new RequestFactory(new HttpFactory(), new HttpFactory())),
+            new AppInstanceApiClient($client, $converter),
+            $converter,
+        );
+
+        $result = $subscribe
+            ? $messaging->subscribeToTopics($topics, 'token')
+            : $messaging->unsubscribeFromTopics($topics, 'token');
+
+        $expectedCount = $limit + 2;
+        $this->assertSame($expectedCount, $state->started);
+        $this->assertSame($limit, $state->peakInFlight);
+        $this->assertSame(0, $state->inFlight);
+        $this->assertCount($expectedCount, $result);
+        $this->assertSame(['token' => 'OK'], $result['news']);
+        $this->assertSame(['token' => 'OK'], $result['alerts']);
+    }
+
     #[TestWith([true, false])]
     #[TestWith([false, false])]
     #[TestWith([true, true])]
@@ -1243,6 +1313,81 @@ final class MessagingTest extends TestCase
 
         $result = $messaging->unsubscribeFromAllTopics('token-1');
         $this->assertSame(['token-1' => 'news: OK'], $result);
+    }
+
+    public function testTopicAndUnsubscribeResultsAreSortedAndContinuePastFailures(): void
+    {
+        $messaging = $this->messagingWithResponses(new MockHandler([
+            new Response(403, [], '{"error":"Forbidden"}'),
+            new Response(200, [], '{}'),
+            new Response(200, [], '{"results":[null,{}]}'),
+            new Response(200, [], '{"rel":{}}'),
+            new Response(200, [], '{"rel":{}}'),
+        ]));
+
+        $subscribed = $messaging->subscribeToTopics(['zeta', 'alpha', 'middle'], ['t1', 't2']);
+        $this->assertSame(['alpha', 'middle', 'zeta'], array_keys($subscribed));
+        $this->assertIsString($subscribed['zeta']);
+        $this->assertIsString($subscribed['alpha']);
+        $this->assertSame(['t1' => 'UNKNOWN', 't2' => 'OK'], $subscribed['middle']);
+
+        $unsubscribed = $messaging->unsubscribeFromAllTopics(['t-b', 't-a']);
+        $this->assertSame(['t-a', 't-b'], array_keys($unsubscribed));
+        $this->assertSame(['t-a' => [], 't-b' => []], $unsubscribed);
+    }
+
+    public function testMessagingFailsOnHttp400WhenClientDisablesHttpErrors(): void
+    {
+        $client = new Client([
+            'handler' => new MockHandler([
+                new Response(400, [], '{"error":{"message":"INVALID_ARGUMENT"}}'),
+                new Response(400, [], '{"error":"Bad Request"}'),
+                new Response(400, [], '{"error":"Bad Request"}'),
+            ]),
+            'http_errors' => false,
+        ]);
+        $converter = new MessagingApiExceptionConverter();
+        $messaging = new Messaging(
+            new ApiClient($client, 'project-id', new RequestFactory(new HttpFactory(), new HttpFactory())),
+            new AppInstanceApiClient($client, $converter),
+            $converter,
+        );
+
+        $report = $messaging->sendAll([CloudMessage::new()->withToken('tok-1')]);
+        $this->assertCount(1, $report->failures());
+        $this->assertInstanceOf(InvalidMessage::class, $report->getItems()[0]->error());
+
+        $topicResult = $messaging->subscribeToTopic('news', 'tok-1');
+        $this->assertIsString($topicResult['news']);
+
+        $this->expectException(InvalidArgument::class);
+        $messaging->getAppInstance('tok-1');
+    }
+
+    public function testObjectMessageNormalizesEmptyDataListAndReusesMessageSnapshotOnReplay(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $messaging = $this->recordingMessaging([
+            new Response(200, [], '{"name":"sent-1"}'),
+            new Response(200, [], '{"name":"sent-2"}'),
+        ], $requests);
+
+        $message = new class implements Message {
+            public function jsonSerialize(): stdClass
+            {
+                return (object) ['token' => 'tok-1', 'data' => []];
+            }
+        };
+
+        $first = $messaging->sendAll([$message], true);
+        $this->assertStringContainsString('"data":{}', (string) $requests[0]->getBody());
+
+        $replay = $first->getItems()[0]->message();
+        $this->assertInstanceOf(Message::class, $replay);
+
+        $second = $messaging->sendAll([$replay], true);
+        $this->assertSame($replay, $second->getItems()[0]->message());
     }
 
     /**

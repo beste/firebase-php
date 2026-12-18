@@ -28,8 +28,14 @@ use Kreait\Firebase\Http\ErrorResponseParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
+use SensitiveParameterValue;
+use Throwable;
 
 use function count;
+use function ini_get;
+use function ini_set;
+use function is_array;
+use function is_string;
 use function parse_str;
 
 /**
@@ -163,6 +169,7 @@ final class DebugTokensTest extends TestCase
     {
         $this->mock->append(
             new Response(200, [], '{}'),
+            new Response(200, [], '{"name":"'.self::TOKEN_NAME.'","displayName":123}'),
             new Response(200, [], '{"debugTokens":[],"nextPageToken":123}'),
             new Response(200, [], '{"debugTokens":"invalid"}'),
             new Response(200, [], '{"debugTokens":null}'),
@@ -170,6 +177,7 @@ final class DebugTokensTest extends TestCase
         );
 
         foreach ([
+            fn(): DebugToken => $this->appCheck->getDebugToken(self::APP_ID, 'token-id'),
             fn(): DebugToken => $this->appCheck->getDebugToken(self::APP_ID, 'token-id'),
             fn(): array => $this->appCheck->listDebugTokens(self::APP_ID),
             fn(): array => $this->appCheck->listDebugTokens(self::APP_ID),
@@ -194,9 +202,10 @@ final class DebugTokensTest extends TestCase
         $this->assertTrue(openssl_pkey_export($key, $privateKey));
         $this->assertIsString($privateKey);
 
+        $sentinel = 'secret-app-check-token-sentinel';
         $mock = new MockHandler([
             new Response(200, [], '{"token":"","ttl":"3600s"}'),
-            new Response(200, [], '{"token":"valid-token","ttl":""}'),
+            new Response(200, [], '{"token":"'.$sentinel.'","ttl":""}'),
         ]);
         $client = new Client([
             'handler' => $mock,
@@ -213,16 +222,83 @@ final class DebugTokensTest extends TestCase
             ),
         );
 
-        foreach ([0, 1] as $attempt) {
-            try {
-                $appCheck->createToken(self::APP_ID);
-                $this->fail('Expected AppCheckError on attempt '.$attempt);
-            } catch (AppCheckError) {
-                // Expected
+        $previous = ini_get('zend.exception_ignore_args');
+        ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            foreach ([0, 1] as $attempt) {
+                try {
+                    $appCheck->createToken(self::APP_ID);
+                    $this->fail('Expected AppCheckError on attempt '.$attempt);
+                } catch (AppCheckError $e) {
+                    if ($attempt === 1) {
+                        $sawRedactedArg = false;
+                        for ($current = $e; $current instanceof Throwable; $current = $current->getPrevious()) {
+                            $this->assertStringNotContainsString($sentinel, $current->getMessage());
+                            $this->assertTraceDoesNotContainSecret($current->getTrace(), $sentinel, $sawRedactedArg);
+                        }
+                        $this->assertTrue($sawRedactedArg);
+                    }
+                }
+            }
+        } finally {
+            if ($previous !== false) {
+                ini_set('zend.exception_ignore_args', $previous);
             }
         }
 
         $this->assertCount(0, $mock);
+    }
+
+    public function testCreateDebugTokenRedactsTokenInExceptionTracesOnMalformedResponse(): void
+    {
+        $sentinel = 'secret-debug-token-sentinel';
+        $this->mock->append(new Response(200, [], '<html>bad</html>'));
+
+        $previous = ini_get('zend.exception_ignore_args');
+        ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $this->appCheck->createDebugToken(self::APP_ID, 'CI', $sentinel);
+            $this->fail('Expected AppCheckError.');
+        } catch (AppCheckError $e) {
+            $sawRedactedArg = false;
+
+            for ($current = $e; $current instanceof Throwable; $current = $current->getPrevious()) {
+                $this->assertStringNotContainsString($sentinel, $current->getMessage());
+                $this->assertTraceDoesNotContainSecret($current->getTrace(), $sentinel, $sawRedactedArg);
+            }
+
+            $this->assertTrue($sawRedactedArg);
+        } finally {
+            if ($previous !== false) {
+                ini_set('zend.exception_ignore_args', $previous);
+            }
+        }
+    }
+
+    /**
+     * @param array<mixed> $trace
+     */
+    private function assertTraceDoesNotContainSecret(array $trace, string $secret, bool &$sawRedactedArg): void
+    {
+        foreach ($trace as $value) {
+            if ($value instanceof SensitiveParameterValue) {
+                $sawRedactedArg = true;
+
+                continue;
+            }
+
+            if (is_string($value)) {
+                $this->assertStringNotContainsString($secret, $value);
+
+                continue;
+            }
+
+            if (is_array($value)) {
+                $this->assertTraceDoesNotContainSecret($value, $secret, $sawRedactedArg);
+            }
+        }
     }
 
     public function testUpdateDebugToken(): void
@@ -286,6 +362,7 @@ final class DebugTokensTest extends TestCase
     public function testInvalidAppIdIsRejectedBeforeRequest(string $appId): void
     {
         foreach ([
+            fn(): mixed => $this->appCheck->createToken($appId), // @phpstan-ignore argument.type
             fn(): mixed => $this->appCheck->createDebugToken($appId, 'CI'), // @phpstan-ignore argument.type
             fn(): mixed => $this->appCheck->getDebugToken($appId, 'token-id'), // @phpstan-ignore argument.type
             fn(): mixed => $this->appCheck->listDebugTokens($appId), // @phpstan-ignore argument.type
