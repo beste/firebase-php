@@ -27,7 +27,7 @@ final readonly class AppCheckTokenOptions
     {
         $ttl = $data['ttl'] ?? null;
 
-        if (null === $ttl) {
+        if ($ttl === null) {
             return new self();
         }
 
