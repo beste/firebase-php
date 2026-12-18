@@ -13,7 +13,6 @@ use Kreait\Firebase\Exception\Database\PermissionDenied;
 use Kreait\Firebase\Exception\Database\PreconditionFailed;
 use Kreait\Firebase\Http\ErrorResponseParser;
 use Psr\Http\Client\NetworkExceptionInterface;
-use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
 /**
@@ -43,14 +42,7 @@ final readonly class DatabaseApiExceptionConverter
 
     private function convertGuzzleRequestException(RequestException $e): DatabaseException
     {
-        $message = $e->getMessage();
-        $code = $e->getCode();
-        $response = method_exists($e, 'getResponse') ? $e->getResponse() : null;
-
-        if ($response instanceof ResponseInterface) {
-            $message = $this->responseParser->getErrorReasonFromResponse($response);
-            $code = $response->getStatusCode();
-        }
+        [$message, $code] = $this->responseParser->parseRequestException($e);
 
         return match ($code) {
             StatusCode::STATUS_UNAUTHORIZED, StatusCode::STATUS_FORBIDDEN => new PermissionDenied($message, $code, $e),

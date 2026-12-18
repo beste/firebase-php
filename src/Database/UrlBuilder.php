@@ -12,7 +12,6 @@ use function in_array;
 use function preg_match;
 use function rtrim;
 use function str_ends_with;
-use function strtr;
 use function trim;
 
 /**
@@ -55,17 +54,13 @@ final readonly class UrlBuilder
     public function getUrl(string $path, array $queryParams = []): string
     {
         $allQueryParams = $this->defaultQueryParams + $queryParams;
-        $path = '/'.trim($path, '/');
+        $url = $this->scheme.'://'.$this->host.'/'.trim($path, '/');
 
-        $url = strtr('{scheme}://{host}{path}?{queryParams}', [
-            '{scheme}' => $this->scheme,
-            '{host}' => $this->host,
-            '{path}' => $path,
-            '{queryParams}' => http_build_query($allQueryParams),
-        ]);
+        if ($allQueryParams !== []) {
+            $url .= '?'.http_build_query($allQueryParams);
+        }
 
-        // If no queryParams are present, remove the trailing '?'
-        return trim($url, '?');
+        return $url;
     }
 
     /**

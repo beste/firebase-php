@@ -152,10 +152,41 @@ final class MessagingApiExceptionConverterTest extends TestCase
                 'code' => 403,
                 'message' => 'The caller does not have permission',
                 'status' => 'PERMISSION_DENIED',
+                'details' => [
+                    [
+                        '@type' => 'type.googleapis.com/google.firebase.fcm.v1.FcmError',
+                        'errorCode' => 'THIRD_PARTY_AUTH_ERROR',
+                    ],
+                ],
             ],
         ]));
 
         $this->assertInstanceOf(AuthenticationError::class, $this->converter->convertResponse($response));
+    }
+
+    public function testItUsesJsonMessageWithoutFallbackRetryAfterOnJsonBadGateway(): void
+    {
+        $response = new Response(
+            502,
+            ['Content-Type' => 'application/JSON; charset=utf-8'],
+            Json::encode(['error' => ['message' => 'Upstream JSON error']]),
+        );
+
+        $converted = $this->converter->convertResponse($response);
+
+        $this->assertInstanceOf(ServerUnavailable::class, $converted);
+        $this->assertSame('Upstream JSON error', $converted->getMessage());
+        $this->assertNotInstanceOf(DateTimeImmutable::class, $converted->retryAfter());
+    }
+
+    public function testItPreservesZeroCodeOnFallbackMessagingError(): void
+    {
+        $response = new Response(504, [], Json::encode(['error' => ['message' => 'Gateway Timeout']]));
+
+        $converted = $this->converter->convertResponse($response);
+
+        $this->assertInstanceOf(MessagingError::class, $converted);
+        $this->assertSame(0, $converted->getCode());
     }
 
     public function testItKnowsWhenToRetryAfterWithSeconds(): void
@@ -215,5 +246,31 @@ final class MessagingApiExceptionConverterTest extends TestCase
 
         $this->assertInstanceOf(ServerUnavailable::class, $converted);
         $this->assertNotInstanceOf(DateTimeImmutable::class, $converted->retryAfter());
+    }
+
+    public function testItHandlesJsonScalarErrorBodies(): void
+    {
+        foreach (['null', '"bad request"', '123', 'false'] as $body) {
+            $converted = $this->converter->convertResponse(new Response(400, [], $body));
+
+            $this->assertInstanceOf(InvalidMessage::class, $converted);
+            $this->assertSame($body, $converted->getMessage());
+            $this->assertSame([], $converted->errors());
+        }
+    }
+
+    public function testRetryAfterSurvivesWithErrorsInBothOrders(): void
+    {
+        $retryAfter = $this->clock->now()->modify('+45 seconds');
+
+        foreach ([new QuotaExceeded('quota'), new ServerUnavailable('unavailable')] as $exception) {
+            $afterErrors = $exception->withRetryAfter($retryAfter)->withErrors(['a' => 1]);
+            $this->assertSame($retryAfter, $afterErrors->retryAfter());
+            $this->assertSame(['a' => 1], $afterErrors->errors());
+
+            $afterRetry = $exception->withErrors(['a' => 1])->withRetryAfter($retryAfter);
+            $this->assertSame($retryAfter, $afterRetry->retryAfter());
+            $this->assertSame(['a' => 1], $afterRetry->errors());
+        }
     }
 }

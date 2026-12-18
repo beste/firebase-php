@@ -6,13 +6,20 @@ namespace Kreait\Firebase\Database;
 
 use Beste\Json;
 use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Query;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Uri;
+use Kreait\Firebase\Exception\Database\DatabaseError;
 use Kreait\Firebase\Exception\DatabaseApiExceptionConverter;
 use Kreait\Firebase\Exception\DatabaseException;
 use Psr\Http\Message\ResponseInterface;
 use Throwable;
+use UnexpectedValueException;
+
+use function is_array;
+use function is_string;
+use function ltrim;
 
 /**
  * @internal
@@ -33,7 +40,7 @@ final readonly class ApiClient
     {
         $response = $this->requestApi('GET', $path);
 
-        return Json::decode((string) $response->getBody(), true);
+        return $this->decodeResponse($response);
     }
 
     /**
@@ -44,16 +51,17 @@ final readonly class ApiClient
     public function getWithETag(string $path): array
     {
         $response = $this->requestApi('GET', $path, [
-            'headers' => [
-                'X-Firebase-ETag' => 'true',
-            ],
+            'headers' => ['X-Firebase-ETag' => 'true'],
         ]);
 
-        $value = Json::decode((string) $response->getBody(), true);
         $etag = $response->getHeaderLine('ETag');
 
+        if ($etag === '') {
+            throw new DatabaseError('The database response did not include an ETag header.');
+        }
+
         return [
-            'value' => $value,
+            'value' => $this->decodeResponse($response),
             'etag' => $etag,
         ];
     }
@@ -65,7 +73,7 @@ final readonly class ApiClient
     {
         $response = $this->requestApi('PUT', $path, ['json' => $value]);
 
-        return Json::decode((string) $response->getBody(), true);
+        return $this->decodeResponse($response);
     }
 
     /**
@@ -74,13 +82,11 @@ final readonly class ApiClient
     public function setWithEtag(string $path, mixed $value, string $etag): mixed
     {
         $response = $this->requestApi('PUT', $path, [
-            'headers' => [
-                'if-match' => $etag,
-            ],
+            'headers' => ['if-match' => $etag],
             'json' => $value,
         ]);
 
-        return Json::decode((string) $response->getBody(), true);
+        return $this->decodeResponse($response);
     }
 
     /**
@@ -89,9 +95,7 @@ final readonly class ApiClient
     public function removeWithEtag(string $path, string $etag): void
     {
         $this->requestApi('DELETE', $path, [
-            'headers' => [
-                'if-match' => $etag,
-            ],
+            'headers' => ['if-match' => $etag],
         ]);
     }
 
@@ -107,7 +111,7 @@ final readonly class ApiClient
             'body' => $encodedRules,
         ]);
 
-        return Json::decode((string) $response->getBody(), true);
+        return $this->decodeResponse($response);
     }
 
     /**
@@ -116,8 +120,14 @@ final readonly class ApiClient
     public function push(string $path, mixed $value): string
     {
         $response = $this->requestApi('POST', $path, ['json' => $value]);
+        $data = $this->decodeResponse($response);
+        $name = is_array($data) ? ($data['name'] ?? null) : null;
 
-        return Json::decode((string) $response->getBody(), true)['name'];
+        if (!is_string($name) || $name === '') {
+            throw new DatabaseError('Expected API response to contain a non-empty string "name".');
+        }
+
+        return $name;
     }
 
     /**
@@ -139,15 +149,13 @@ final readonly class ApiClient
     }
 
     /**
-     * @param array<string, mixed>|null $options
+     * @param array<string, mixed> $options
      *
      * @throws DatabaseException
      */
-    private function requestApi(string $method, string $path, ?array $options = []): ResponseInterface
+    private function requestApi(string $method, string $path, array $options = []): ResponseInterface
     {
-        $options ??= [];
-
-        $uri = new Uri($path);
+        $uri = new Uri('/'.ltrim($path, '/'));
 
         $url = $this->resourceUrlBuilder->getUrl(
             $uri->getPath(),
@@ -155,11 +163,30 @@ final readonly class ApiClient
         );
 
         $request = new Request($method, $url);
+        $options['http_errors'] = true;
 
         try {
-            return $this->client->send($request, $options);
+            $response = $this->client->send($request, $options);
         } catch (Throwable $e) {
             throw $this->errorHandler->convertException($e);
+        }
+
+        if ($response->getStatusCode() >= 400) {
+            throw $this->errorHandler->convertException(RequestException::create($request, $response));
+        }
+
+        return $response;
+    }
+
+    /**
+     * @throws DatabaseError
+     */
+    private function decodeResponse(ResponseInterface $response): mixed
+    {
+        try {
+            return Json::decode((string) $response->getBody(), true);
+        } catch (UnexpectedValueException $e) {
+            throw new DatabaseError('Unable to parse the response data: '.$e->getMessage(), previous: $e);
         }
     }
 }

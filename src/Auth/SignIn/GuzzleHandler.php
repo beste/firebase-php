@@ -21,35 +21,29 @@ use Kreait\Firebase\Auth\SignInWithIdpCredentials;
 use Kreait\Firebase\Auth\SignInWithRefreshToken;
 use Kreait\Firebase\Util;
 use Psr\Http\Client\ClientExceptionInterface;
+use SensitiveParameter;
+use stdClass;
+use Throwable;
 use UnexpectedValueException;
 
+use function array_filter;
 use function http_build_query;
-use function str_replace;
+use function property_exists;
 
 use const JSON_FORCE_OBJECT;
 
 /**
  * @internal
  */
-final class GuzzleHandler
+final readonly class GuzzleHandler
 {
-    /**
-     * @var array<non-empty-string, mixed>
-     */
-    private static array $defaultBody = [
-        'returnSecureToken' => true,
-    ];
-
-    /**
-     * @var array<non-empty-string, mixed>
-     */
-    private static array $defaultHeaders = [
+    private const array DEFAULT_HEADERS = [
         'Content-Type' => 'application/json; charset=UTF-8',
     ];
 
     public function __construct(
-        private readonly string $projectId,
-        private readonly ClientInterface $client,
+        private string $projectId,
+        private ClientInterface $client,
     ) {
     }
 
@@ -67,113 +61,70 @@ final class GuzzleHandler
             throw FailedToSignIn::withActionAndResponse($action, $response);
         }
 
+        $body = (string) $response->getBody();
+
         try {
-            $data = Json::decode((string) $response->getBody(), true);
+            $decoded = Json::decode($body, false);
         } catch (UnexpectedValueException $e) {
             throw FailedToSignIn::fromPrevious($e);
         }
 
-        return SignInResult::fromData($data);
+        if (!($decoded instanceof stdClass)) {
+            throw new FailedToSignIn('Sign in failed: Unable to parse the response data: expected a JSON object');
+        }
+
+        foreach (['idToken', 'id_token', 'accessToken', 'access_token', 'refreshToken', 'refresh_token', 'expiresIn', 'expires_in'] as $field) {
+            if (property_exists($decoded, $field) && $decoded->{$field} === null) {
+                throw new FailedToSignIn("Sign in failed: Expected \"{$field}\" to be non-null.");
+            }
+        }
+
+        try {
+            return SignInResult::fromData(Json::decode($body, true));
+        } catch (Throwable $e) {
+            throw FailedToSignIn::fromPrevious($e);
+        }
     }
 
     private function createApiRequest(SignIn $action): Request
     {
         return match (true) {
-            $action instanceof SignInAnonymously => $this->anonymous($action),
-            $action instanceof SignInWithCustomToken => $this->customToken($action),
-            $action instanceof SignInWithEmailAndPassword => $this->emailAndPassword($action),
-            $action instanceof SignInWithEmailAndOobCode => $this->emailAndOobCode($action),
+            $action instanceof SignInAnonymously => $this->createJsonRequest('/accounts:signUp', $action),
+            $action instanceof SignInWithCustomToken => $this->createJsonRequest('/accounts:signInWithCustomToken', $action, [
+                'token' => $action->customToken(),
+            ]),
+            $action instanceof SignInWithEmailAndPassword => $this->createJsonRequest('/accounts:signInWithPassword', $action, [
+                'email' => $action->email(),
+                'password' => $action->clearTextPassword(),
+            ]),
+            $action instanceof SignInWithEmailAndOobCode => $this->createJsonRequest('/accounts:signInWithEmailLink', $action, [
+                'email' => $action->email(),
+                'oobCode' => $action->oobCode(),
+            ]),
             $action instanceof SignInWithIdpCredentials => $this->idpCredentials($action),
             $action instanceof SignInWithRefreshToken => $this->refreshToken($action),
             default => throw new FailedToSignIn(self::class.' does not support '.$action::class),
         };
     }
 
-    private function anonymous(SignInAnonymously $action): Request
-    {
-        $url = AuthResourceUrlBuilder::create()->getUrl('/accounts:signUp');
-
-        $body = Utils::streamFor(Json::encode($this->prepareBody($action), JSON_FORCE_OBJECT));
-
-        $headers = self::$defaultHeaders;
-
-        return new Request('POST', $url, $headers, $body);
-    }
-
-    private function customToken(SignInWithCustomToken $action): Request
-    {
-        $url = AuthResourceUrlBuilder::create()->getUrl('/accounts:signInWithCustomToken');
-
-        $body = Utils::streamFor(
-            Json::encode([...$this->prepareBody($action), 'token' => $action->customToken()], JSON_FORCE_OBJECT),
-        );
-
-        $headers = self::$defaultHeaders;
-
-        return new Request('POST', $url, $headers, $body);
-    }
-
-    private function emailAndPassword(SignInWithEmailAndPassword $action): Request
-    {
-        $url = AuthResourceUrlBuilder::create()->getUrl('/accounts:signInWithPassword');
-
-        $body = Utils::streamFor(
-            Json::encode([
-                ...$this->prepareBody($action),
-                'email' => $action->email(),
-                'password' => $action->clearTextPassword(),
-                'returnSecureToken' => true,
-            ], JSON_FORCE_OBJECT),
-        );
-
-        $headers = self::$defaultHeaders;
-
-        return new Request('POST', $url, $headers, $body);
-    }
-
-    private function emailAndOobCode(SignInWithEmailAndOobCode $action): Request
-    {
-        $url = AuthResourceUrlBuilder::create()->getUrl('/accounts:signInWithEmailLink');
-
-        $body = Utils::streamFor(
-            Json::encode([
-                ...$this->prepareBody($action),
-                'email' => $action->email(),
-                'oobCode' => $action->oobCode(),
-                'returnSecureToken' => true,
-            ], JSON_FORCE_OBJECT),
-        );
-
-        $headers = self::$defaultHeaders;
-
-        return new Request('POST', $url, $headers, $body);
-    }
-
     private function idpCredentials(SignInWithIdpCredentials $action): Request
     {
-        $url = AuthResourceUrlBuilder::create()->getUrl('/accounts:signInWithIdp');
-
         $postBody = array_filter([
             'access_token' => $action->accessToken(),
             'id_token' => $action->idToken(),
             'providerId' => $action->provider(),
             'oauth_token_secret' => $action->oauthTokenSecret(),
             'nonce' => $action->rawNonce(),
-        ], fn(?string $value): bool => $value !== null);
+        ], static fn(?string $value): bool => $value !== null);
 
-        $rawBody = array_filter([
-            ...$this->prepareBody($action),
+        $extraBody = array_filter([
             'postBody' => http_build_query($postBody),
             'returnIdpCredential' => true,
             'requestUri' => $action->requestUri(),
             'idToken' => $action->linkingIdToken(),
-        ], fn(mixed $value): bool => $value !== null);
+        ], static fn(mixed $value): bool => $value !== null);
 
-        $body = Utils::streamFor(Json::encode($rawBody, JSON_FORCE_OBJECT));
-
-        $headers = self::$defaultHeaders;
-
-        return new Request('POST', $url, $headers, $body);
+        return $this->createJsonRequest('/accounts:signInWithIdp', $action, $extraBody);
     }
 
     private function refreshToken(SignInWithRefreshToken $action): Request
@@ -189,31 +140,37 @@ final class GuzzleHandler
         ];
 
         $emulatorHost = Util::authEmulatorHost();
-
-        if ($emulatorHost !== null) {
+        $url = $emulatorHost !== null
             // The emulator host requires an api key query parameter.
-            $url = str_replace('{host}', $emulatorHost, 'http://{host}/securetoken.googleapis.com/v1/token?key=any');
-        } else {
-            $url = 'https://securetoken.googleapis.com/v1/token';
-        }
+            ? "http://{$emulatorHost}/securetoken.googleapis.com/v1/token?key=any"
+            : 'https://securetoken.googleapis.com/v1/token';
 
         return new Request('POST', $url, $headers, $body);
     }
 
     /**
-     * @return array<non-empty-string, mixed>
+     * @param non-empty-string $path
+     * @param array<non-empty-string, mixed> $extraBody
      */
-    private function prepareBody(SignIn $action): array
+    private function createJsonRequest(string $path, #[SensitiveParameter] SignIn $action, #[SensitiveParameter] array $extraBody = []): Request
     {
-        $body = self::$defaultBody;
-        $body['targetProjectId'] = $this->projectId;
+        $body = [
+            'returnSecureToken' => true,
+            'targetProjectId' => $this->projectId,
+        ];
 
         $tenantId = $action->tenantId();
-
         if ($action instanceof IsTenantAware && $tenantId !== null) {
             $body['tenantId'] = $tenantId;
         }
 
-        return $body;
+        $body = [...$body, ...$extraBody];
+
+        return new Request(
+            'POST',
+            AuthResourceUrlBuilder::create()->getUrl($path),
+            self::DEFAULT_HEADERS,
+            Utils::streamFor(Json::encode($body, JSON_FORCE_OBJECT)),
+        );
     }
 }

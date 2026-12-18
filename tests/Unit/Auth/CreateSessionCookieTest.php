@@ -12,10 +12,13 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Iterator;
+use Kreait\Firebase\Auth\ApiClient;
 use Kreait\Firebase\Auth\CreateSessionCookie;
 use Kreait\Firebase\Auth\CreateSessionCookie\FailedToCreateSessionCookie;
-use Kreait\Firebase\Auth\CreateSessionCookie\GuzzleApiClientHandler;
+use Kreait\Firebase\Auth\SignIn\GuzzleHandler;
+use Kreait\Firebase\Exception\AuthApiExceptionConverter;
 use Kreait\Firebase\Exception\InvalidArgumentException;
+use Kreait\Firebase\Http\ErrorResponseParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -43,7 +46,7 @@ final class CreateSessionCookieTest extends TestCase
         yield 'too long DateInterval' => [new DateInterval('P15D')];
     }
 
-    public function testGuzzleHandlerSuccessAndErrors(): void
+    public function testCreateSessionCookieSuccessAndErrors(): void
     {
         $clock = FrozenClock::fromUTC();
         $action = CreateSessionCookie::forIdToken('id-token', 'tenant-1', new DateInterval('PT5M'), $clock);
@@ -56,13 +59,21 @@ final class CreateSessionCookieTest extends TestCase
             new ConnectException('network down', new Request('POST', 'https://example.com')),
         ]);
 
-        $handler = new GuzzleApiClientHandler(new Client(['handler' => $mock]), 'demo-project');
+        $httpClient = new Client(['handler' => $mock]);
+        $apiClient = new ApiClient(
+            'demo-project',
+            'tenant-1',
+            $httpClient,
+            new GuzzleHandler('demo-project', $httpClient),
+            $clock,
+            new AuthApiExceptionConverter(new ErrorResponseParser()),
+        );
 
-        $this->assertSame('cookie-value', $handler->handle($action));
+        $this->assertSame('cookie-value', $apiClient->createSessionCookie('id-token', new DateInterval('PT5M')));
 
         foreach (['INVALID_ID_TOKEN', 'did not contain a session cookie', 'Connection error'] as $expected) {
             try {
-                $handler->handle($action);
+                $apiClient->createSessionCookie('id-token', new DateInterval('PT5M'));
                 $this->fail("Expected FailedToCreateSessionCookie containing '{$expected}'.");
             } catch (FailedToCreateSessionCookie $e) {
                 $this->assertStringContainsString($expected, $e->getMessage());

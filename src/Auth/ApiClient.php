@@ -7,7 +7,12 @@ namespace Kreait\Firebase\Auth;
 use Beste\Json;
 use DateInterval;
 use GuzzleHttp\ClientInterface;
-use Kreait\Firebase\Auth\CreateSessionCookie\GuzzleApiClientHandler;
+use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Utils;
+use Kreait\Firebase\Auth\CreateActionLink\FailedToCreateActionLink;
+use Kreait\Firebase\Auth\CreateSessionCookie\FailedToCreateSessionCookie;
+use Kreait\Firebase\Auth\SendActionLink\FailedToSendActionLink;
 use Kreait\Firebase\Auth\SignIn\GuzzleHandler;
 use Kreait\Firebase\Exception\Auth\EmailNotFound;
 use Kreait\Firebase\Exception\Auth\ExpiredOobCode;
@@ -19,22 +24,29 @@ use Kreait\Firebase\Exception\AuthException;
 use Kreait\Firebase\Request\CreateUser;
 use Kreait\Firebase\Request\UpdateUser;
 use Psr\Clock\ClockInterface;
+use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
 use SensitiveParameter;
+use stdClass;
 use Throwable;
+use UnexpectedValueException;
 
 use function array_filter;
 use function array_map;
+use function in_array;
 use function is_array;
+use function is_string;
 use function str_contains;
 use function time;
+
+use const JSON_FORCE_OBJECT;
 
 /**
  * @internal
  */
 final readonly class ApiClient
 {
-    private ProjectAwareAuthResourceUrlBuilder|TenantAwareAuthResourceUrlBuilder $awareAuthResourceUrlBuilder;
+    private AuthResourceUrlBuilder $awareAuthResourceUrlBuilder;
 
     private AuthResourceUrlBuilder $authResourceUrlBuilder;
 
@@ -51,8 +63,8 @@ final readonly class ApiClient
         private AuthApiExceptionConverter $errorHandler,
     ) {
         $this->awareAuthResourceUrlBuilder = $tenantId !== null
-            ? TenantAwareAuthResourceUrlBuilder::forProjectAndTenant($projectId, $tenantId)
-            : ProjectAwareAuthResourceUrlBuilder::forProject($projectId);
+            ? AuthResourceUrlBuilder::forProjectAndTenant($projectId, $tenantId)
+            : AuthResourceUrlBuilder::forProject($projectId);
 
         $this->authResourceUrlBuilder = AuthResourceUrlBuilder::create();
     }
@@ -62,9 +74,7 @@ final readonly class ApiClient
      */
     public function createUser(CreateUser $request): ResponseInterface
     {
-        $url = $this->authResourceUrlBuilder->getUrl('/accounts:signUp');
-
-        return $this->requestApi($url, Json::decode(Json::encode($request), true));
+        return $this->requestApi($this->authResourceUrlBuilder->getUrl('/accounts:signUp'), Json::decode(Json::encode($request), true));
     }
 
     /**
@@ -72,9 +82,7 @@ final readonly class ApiClient
      */
     public function updateUser(UpdateUser $request): ResponseInterface
     {
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:update');
-
-        return $this->requestApi($url, Json::decode(Json::encode($request), true));
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:update'), Json::decode(Json::encode($request), true));
     }
 
     /**
@@ -84,9 +92,7 @@ final readonly class ApiClient
      */
     public function setCustomUserClaims(string $uid, array $claims): ResponseInterface
     {
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:update');
-
-        return $this->requestApi($url, [
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:update'), [
             'localId' => $uid,
             'customAttributes' => Json::encode((object) $claims),
         ]);
@@ -100,9 +106,7 @@ final readonly class ApiClient
      */
     public function getUserByEmail(string $email): ResponseInterface
     {
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:lookup');
-
-        return $this->requestApi($url, ['email' => [$email]]);
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:lookup'), ['email' => [$email]]);
     }
 
     /**
@@ -110,9 +114,7 @@ final readonly class ApiClient
      */
     public function getUserByPhoneNumber(string $phoneNumber): ResponseInterface
     {
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:lookup');
-
-        return $this->requestApi($url, ['phoneNumber' => [$phoneNumber]]);
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:lookup'), ['phoneNumber' => [$phoneNumber]]);
     }
 
     /**
@@ -120,9 +122,9 @@ final readonly class ApiClient
      */
     public function getUserByProviderUid(string $providerId, string $uid): ResponseInterface
     {
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:lookup');
-
-        return $this->requestApi($url, ['federatedUserId' => [['providerId' => $providerId, 'rawId' => $uid]]]);
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:lookup'), [
+            'federatedUserId' => [['providerId' => $providerId, 'rawId' => $uid]],
+        ]);
     }
 
     /**
@@ -130,16 +132,12 @@ final readonly class ApiClient
      */
     public function downloadAccount(?int $batchSize = null, ?string $nextPageToken = null): ResponseInterface
     {
-        $batchSize ??= 1000;
-
         $urlParams = array_filter([
-            'maxResults' => (string) $batchSize,
+            'maxResults' => (string) ($batchSize ?? 1000),
             'nextPageToken' => (string) $nextPageToken,
-        ], fn(string $value): bool => $value !== '');
+        ], static fn(string $value): bool => $value !== '');
 
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:batchGet', $urlParams);
-
-        return $this->requestApi($url);
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:batchGet', $urlParams));
     }
 
     /**
@@ -147,9 +145,7 @@ final readonly class ApiClient
      */
     public function deleteUser(string $uid): ResponseInterface
     {
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:delete');
-
-        return $this->requestApi($url, ['localId' => $uid]);
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:delete'), ['localId' => $uid]);
     }
 
     /**
@@ -159,14 +155,10 @@ final readonly class ApiClient
      */
     public function deleteUsers(array $uids, bool $forceDeleteEnabledUsers): ResponseInterface
     {
-        $data = [
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:batchDelete'), [
             'localIds' => $uids,
             'force' => $forceDeleteEnabledUsers,
-        ];
-
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:batchDelete');
-
-        return $this->requestApi($url, $data);
+        ]);
     }
 
     /**
@@ -176,13 +168,9 @@ final readonly class ApiClient
      */
     public function getAccountInfo(string|array $uids): ResponseInterface
     {
-        if (!is_array($uids)) {
-            $uids = [$uids];
-        }
-
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:lookup');
-
-        return $this->requestApi($url, ['localId' => $uids]);
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:lookup'), [
+            'localId' => is_array($uids) ? $uids : [$uids],
+        ]);
     }
 
     /**
@@ -190,9 +178,7 @@ final readonly class ApiClient
      */
     public function queryUsers(UserQuery $query): ResponseInterface
     {
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:query');
-
-        return $this->requestApi($url, Json::decode(Json::encode($query), true));
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:query'), Json::decode(Json::encode($query), true));
     }
 
     /**
@@ -203,9 +189,7 @@ final readonly class ApiClient
      */
     public function verifyPasswordResetCode(#[SensitiveParameter] string $oobCode): ResponseInterface
     {
-        $url = $this->authResourceUrlBuilder->getUrl('/accounts:resetPassword');
-
-        return $this->requestApi($url, ['oobCode' => $oobCode]);
+        return $this->requestApi($this->authResourceUrlBuilder->getUrl('/accounts:resetPassword'), ['oobCode' => $oobCode]);
     }
 
     /**
@@ -217,9 +201,7 @@ final readonly class ApiClient
      */
     public function confirmPasswordReset(#[SensitiveParameter] string $oobCode, #[SensitiveParameter] string $newPassword): ResponseInterface
     {
-        $url = $this->authResourceUrlBuilder->getUrl('/accounts:resetPassword');
-
-        return $this->requestApi($url, [
+        return $this->requestApi($this->authResourceUrlBuilder->getUrl('/accounts:resetPassword'), [
             'oobCode' => $oobCode,
             'newPassword' => $newPassword,
         ]);
@@ -230,9 +212,7 @@ final readonly class ApiClient
      */
     public function revokeRefreshTokens(string $uid): ResponseInterface
     {
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:update');
-
-        return $this->requestApi($url, [
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:update'), [
             'localId' => $uid,
             'validSince' => (string) time(),
         ]);
@@ -245,12 +225,9 @@ final readonly class ApiClient
      */
     public function unlinkProvider(string $uid, array $providers): ResponseInterface
     {
-        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:update');
-        $providers = array_map(strval(...), $providers);
-
-        return $this->requestApi($url, [
+        return $this->requestApi($this->awareAuthResourceUrlBuilder->getUrl('/accounts:update'), [
             'localId' => $uid,
-            'deleteProvider' => $providers,
+            'deleteProvider' => array_map(strval(...), $providers),
         ]);
     }
 
@@ -259,22 +236,77 @@ final readonly class ApiClient
      */
     public function createSessionCookie(#[SensitiveParameter] string $idToken, int|DateInterval $ttl): string
     {
-        return (new GuzzleApiClientHandler($this->client, $this->projectId))
-            ->handle(CreateSessionCookie::forIdToken($idToken, $this->tenantId, $ttl, $this->clock))
-        ;
+        $action = CreateSessionCookie::forIdToken($idToken, $this->tenantId, $ttl, $this->clock);
+        $url = $this->awareAuthResourceUrlBuilder->getUrl(':createSessionCookie');
+
+        try {
+            $response = $this->sendJsonPost($url, [
+                'idToken' => $action->idToken(),
+                'validDuration' => $action->ttlInSeconds(),
+            ]);
+        } catch (ClientExceptionInterface $e) {
+            throw new FailedToCreateSessionCookie($action, null, 'Connection error', 0, $e);
+        }
+
+        if ($response->getStatusCode() !== 200) {
+            throw FailedToCreateSessionCookie::withActionAndResponse($action, $response);
+        }
+
+        try {
+            $data = Json::decode((string) $response->getBody(), false);
+        } catch (UnexpectedValueException $e) {
+            throw new FailedToCreateSessionCookie($action, $response, 'Unable to parse the response data: '.$e->getMessage(), 0, $e);
+        }
+
+        $sessionCookie = $data instanceof stdClass ? ($data->sessionCookie ?? null) : null;
+
+        if (!is_string($sessionCookie) || $sessionCookie === '') {
+            throw new FailedToCreateSessionCookie($action, $response, 'The response did not contain a session cookie');
+        }
+
+        return $sessionCookie;
     }
 
     public function getEmailActionLink(string $type, string $email, ActionCodeSettings $actionCodeSettings, ?string $locale = null): string
     {
-        return (new CreateActionLink\GuzzleApiClientHandler($this->client, $this->projectId))
-            ->handle(CreateActionLink::new($type, $email, $actionCodeSettings, $this->tenantId, $locale))
-        ;
+        $action = CreateActionLink::new($type, $email, $actionCodeSettings, $this->tenantId, $locale);
+        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:sendOobCode');
+        $headers = $locale !== null ? ['X-Firebase-Locale' => $locale] : [];
+
+        try {
+            $response = $this->sendJsonPost($url, [
+                'requestType' => $action->type(),
+                'email' => $action->email(),
+                'returnOobLink' => true,
+                ...$action->settings()->toArray(),
+            ], $headers);
+        } catch (ClientExceptionInterface $e) {
+            throw new FailedToCreateActionLink(message: 'Failed to create action link: '.$e->getMessage(), previous: $e);
+        }
+
+        if ($response->getStatusCode() !== 200) {
+            throw FailedToCreateActionLink::withActionAndResponse($action, $response);
+        }
+
+        try {
+            $data = Json::decode((string) $response->getBody(), false);
+        } catch (UnexpectedValueException $e) {
+            throw new FailedToCreateActionLink(message: 'Unable to parse the response data: '.$e->getMessage(), previous: $e);
+        }
+
+        $actionCode = $data instanceof stdClass ? ($data->oobLink ?? null) : null;
+
+        if (!is_string($actionCode) || $actionCode === '') {
+            throw new FailedToCreateActionLink('The response did not contain an action link');
+        }
+
+        return $actionCode;
     }
 
-/**
- * TODO: Make that this method can be emulated.
- */
-public function sendEmailActionLink(string $type, string $email, ActionCodeSettings $actionCodeSettings, ?string $locale = null, #[SensitiveParameter] ?string $idToken = null): void
+    /**
+     * TODO: Make that this method can be emulated.
+     */
+    public function sendEmailActionLink(string $type, string $email, ActionCodeSettings $actionCodeSettings, ?string $locale = null, #[SensitiveParameter] ?string $idToken = null): void
     {
         $createAction = CreateActionLink::new($type, $email, $actionCodeSettings, $this->tenantId, $locale);
         $sendAction = new SendActionLink($createAction, $locale);
@@ -283,7 +315,32 @@ public function sendEmailActionLink(string $type, string $email, ActionCodeSetti
             $sendAction = $sendAction->withIdTokenString($idToken);
         }
 
-        (new SendActionLink\GuzzleApiClientHandler($this->client, $this->projectId))->handle($sendAction);
+        $data = [
+            'requestType' => $sendAction->type(),
+            'email' => $sendAction->email(),
+            ...$sendAction->settings()->toArray(),
+        ];
+
+        if ($this->tenantId !== null) {
+            $data['tenantId'] = $this->tenantId;
+        }
+
+        if ($idToken !== null) {
+            $data['idToken'] = $idToken;
+        }
+
+        $headers = !in_array($locale, ['', null, '0'], true) ? ['X-Firebase-Locale' => $locale] : [];
+        $url = $this->awareAuthResourceUrlBuilder->getUrl('/accounts:sendOobCode');
+
+        try {
+            $response = $this->sendJsonPost($url, $data, $headers);
+        } catch (ClientExceptionInterface $e) {
+            throw new FailedToSendActionLink(message: 'Failed to send action link: '.$e->getMessage(), previous: $e);
+        }
+
+        if ($response->getStatusCode() !== 200) {
+            throw FailedToSendActionLink::withActionAndResponse($sendAction, $response);
+        }
     }
 
     /**
@@ -299,11 +356,30 @@ public function sendEmailActionLink(string $type, string $email, ActionCodeSetti
     }
 
     /**
+     * @param non-empty-string $url
+     * @param array<string, mixed> $data
+     * @param array<string, string> $extraHeaders
+     *
+     * @throws ClientExceptionInterface
+     */
+    private function sendJsonPost(string $url, #[SensitiveParameter] array $data, array $extraHeaders = []): ResponseInterface
+    {
+        $body = Utils::streamFor(Json::encode($data, JSON_FORCE_OBJECT));
+        $headers = [
+            'Content-Type' => 'application/json; charset=UTF-8',
+            'Content-Length' => (string) $body->getSize(),
+            ...$extraHeaders,
+        ];
+
+        return $this->client->send(new Request('POST', $url, $headers, $body), ['http_errors' => false]);
+    }
+
+    /**
      * @param array<string, mixed> $data
      *
      * @throws AuthException
      */
-    private function requestApi(string $uri, ?array $data = null): ResponseInterface
+    private function requestApi(string $uri, #[SensitiveParameter] ?array $data = null): ResponseInterface
     {
         $options = [];
         $method = 'GET';
@@ -321,10 +397,18 @@ public function sendEmailActionLink(string $type, string $email, ActionCodeSetti
             $options['json'] = $data;
         }
 
+        $options['http_errors'] = true;
+
         try {
-            return $this->client->request($method, $uri, $options);
+            $response = $this->client->request($method, $uri, $options);
         } catch (Throwable $e) {
             throw $this->errorHandler->convertException($e);
         }
+
+        if ($response->getStatusCode() >= 400) {
+            throw $this->errorHandler->convertException(RequestException::create(new Request($method, $uri), $response));
+        }
+
+        return $response;
     }
 }

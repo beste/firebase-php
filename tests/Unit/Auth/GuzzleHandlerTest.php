@@ -26,7 +26,13 @@ use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
+use SensitiveParameterValue;
+use Throwable;
 
+use function ini_get;
+use function ini_set;
+use function is_array;
+use function is_string;
 use function parse_str;
 
 use const JSON_FORCE_OBJECT;
@@ -100,6 +106,84 @@ final class GuzzleHandlerTest extends TestCase
 
         $this->expectException(FailedToSignIn::class);
         $this->handler->handle($this->action);
+    }
+
+    public function testItFailsOnNonObjectOrInvalidTokenTypesInSuccessResponse(): void
+    {
+        $this->httpResponses->append(
+            new Response(200, [], 'null'),
+            new Response(200, [], '[]'),
+            new Response(200, [], '{"idToken":false}'),
+            new Response(200, [], '{"idToken":""}'),
+            new Response(200, [], '{"idToken":null}'),
+            new Response(200, [], '{"expiresIn":[1]}'),
+            new Response(200, [], '{"expiresIn":-1}'),
+        );
+
+        foreach ([0, 1, 2, 3, 4, 5, 6] as $attempt) {
+            try {
+                $this->handler->handle($this->action);
+                $this->fail('Expected FailedToSignIn on attempt '.$attempt);
+            } catch (FailedToSignIn) {
+                // Expected
+            }
+        }
+
+        $this->assertCount(0, $this->httpResponses);
+    }
+
+    public function testValidationFailureRedactsTokensInExceptionTraces(): void
+    {
+        $sentinel = 'secret-refresh-token-sentinel';
+        $this->httpResponses->append(new Response(200, [], Json::encode([
+            'idToken' => '',
+            'refreshToken' => $sentinel,
+        ])));
+
+        $previous = ini_get('zend.exception_ignore_args');
+        ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $this->handler->handle($this->action);
+            $this->fail('Expected FailedToSignIn.');
+        } catch (FailedToSignIn $e) {
+            $sawRedactedArg = false;
+
+            for ($current = $e; $current instanceof Throwable; $current = $current->getPrevious()) {
+                $this->assertStringNotContainsString($sentinel, $current->getMessage());
+                $this->assertTraceDoesNotContainSecret($current->getTrace(), $sentinel, $sawRedactedArg);
+            }
+
+            $this->assertTrue($sawRedactedArg);
+        } finally {
+            if ($previous !== false) {
+                ini_set('zend.exception_ignore_args', $previous);
+            }
+        }
+    }
+
+    /**
+     * @param array<mixed> $trace
+     */
+    private function assertTraceDoesNotContainSecret(array $trace, string $secret, bool &$sawRedactedArg): void
+    {
+        foreach ($trace as $value) {
+            if ($value instanceof SensitiveParameterValue) {
+                $sawRedactedArg = true;
+
+                continue;
+            }
+
+            if (is_string($value)) {
+                $this->assertStringNotContainsString($secret, $value);
+
+                continue;
+            }
+
+            if (is_array($value)) {
+                $this->assertTraceDoesNotContainSecret($value, $secret, $sawRedactedArg);
+            }
+        }
     }
 
     public function testItWorks(): void

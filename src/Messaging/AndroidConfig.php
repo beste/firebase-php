@@ -8,9 +8,10 @@ use JsonSerializable;
 use Kreait\Firebase\Exception\Messaging\InvalidArgument;
 
 use function array_filter;
-use function is_int;
+use function is_numeric;
 use function preg_match;
 use function sprintf;
+use function trim;
 
 /**
  * @see https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#androidconfig
@@ -252,31 +253,12 @@ final class AndroidConfig implements JsonSerializable
      */
     private static function ensureValidTtl(int|string $value): string
     {
-        $expectedPattern = '/^\d+s$/';
-        $errorMessage = "The TTL of an AndroidConfig must be an positive integer or string matching {$expectedPattern}";
+        $value = is_numeric($value) ? sprintf('%ds', (int) $value) : trim($value);
 
-        if (is_numeric($value)) {
-            $value = (int) $value;
-        }
-
-        if (is_int($value)) {
-            $value = sprintf('%ds', $value);
-        }
-
-        $value = trim($value);
-
-        if ($value === '') {
-            throw new InvalidArgument($errorMessage);
-        }
-
-        if (preg_match('/^\d+$/', $value) === 1) {
-            return sprintf('%ss', $value);
-        }
-
-        if (preg_match($expectedPattern, $value) === 1) {
+        if (preg_match('/^\d+s$/', $value) === 1) {
             return $value;
         }
 
-        throw new InvalidArgument($errorMessage);
+        throw new InvalidArgument('The TTL of an AndroidConfig must be an positive integer or string matching /^\d+s$/');
     }
 }

@@ -11,6 +11,8 @@ use SensitiveParameter;
  */
 final class SignInWithIdpCredentials implements IsTenantAware, SignIn
 {
+    use HasTenantId;
+
     private ?string $accessToken = null;
 
     private ?string $idToken = null;
@@ -22,8 +24,6 @@ final class SignInWithIdpCredentials implements IsTenantAware, SignIn
     private ?string $rawNonce = null;
 
     private string $requestUri = 'http://localhost';
-
-    private ?string $tenantId = null;
 
     private function __construct(private readonly string $provider)
     {
@@ -77,14 +77,6 @@ final class SignInWithIdpCredentials implements IsTenantAware, SignIn
         return $instance;
     }
 
-    public function withTenantId(string $tenantId): self
-    {
-        $action = clone $this;
-        $action->tenantId = $tenantId;
-
-        return $action;
-    }
-
     public function provider(): string
     {
         return $this->provider;
@@ -118,10 +110,5 @@ final class SignInWithIdpCredentials implements IsTenantAware, SignIn
     public function requestUri(): string
     {
         return $this->requestUri;
-    }
-
-    public function tenantId(): ?string
-    {
-        return $this->tenantId;
     }
 }

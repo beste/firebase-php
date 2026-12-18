@@ -9,8 +9,8 @@ use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\Messaging\InvalidArgument;
 
 use function array_filter;
-use function array_intersect;
-use function array_keys;
+use function array_flip;
+use function array_intersect_key;
 use function count;
 use function implode;
 
@@ -27,9 +27,9 @@ use function implode;
  *     token?: non-empty-string,
  *     topic?: non-empty-string,
  *     condition?: non-empty-string,
- *     data?: MessageData|array<non-empty-string, string>,
+ *     data?: MessageData|array<int|non-empty-string, string>,
  *     notification?: Notification|NotificationShape,
- *     android?: AndroidConfigShape,
+ *     android?: AndroidConfig|AndroidConfigShape,
  *     apns?: ApnsConfig|ApnsConfigShape,
  *     webpush?: WebPushConfig|WebPushConfigShape,
  *     fcm_options?: FcmOptions|FcmOptionsShape,
@@ -40,7 +40,7 @@ use function implode;
  *     token?: non-empty-string,
  *     topic?: non-empty-string,
  *     condition?: non-empty-string,
- *     data?: array<non-empty-string, string>,
+ *     data?: array<int|non-empty-string, string>,
  *     notification?: NotificationShape,
  *     android?: AndroidConfigShape,
  *     apns?: ApnsConfigShape,
@@ -51,32 +51,28 @@ use function implode;
  */
 final class CloudMessage implements Message
 {
-    private MessageData $data;
-
-    private Notification $notification;
-
-    private AndroidConfig $androidConfig;
-
-    private ApnsConfig $apnsConfig;
-
-    private WebPushConfig $webPushConfig;
-
-    private FcmOptions $fcmOptions;
-
     private function __construct(
         private MessageTarget $target,
+        private MessageData $data,
+        private Notification $notification,
+        private AndroidConfig $androidConfig,
+        private ApnsConfig $apnsConfig,
+        private WebPushConfig $webPushConfig,
+        private FcmOptions $fcmOptions,
     ) {
-        $this->data = MessageData::fromArray([]);
-        $this->notification = Notification::fromArray([]);
-        $this->androidConfig = AndroidConfig::fromArray([]);
-        $this->apnsConfig = ApnsConfig::fromArray([]);
-        $this->webPushConfig = WebPushConfig::fromArray([]);
-        $this->fcmOptions = FcmOptions::fromArray([]);
     }
 
     public static function new(): self
     {
-        return new self(MessageTarget::with(MessageTarget::UNKNOWN, 'unknown'));
+        return new self(
+            MessageTarget::with(MessageTarget::UNKNOWN, 'unknown'),
+            MessageData::fromArray([]),
+            Notification::create(),
+            AndroidConfig::new(),
+            ApnsConfig::new(),
+            WebPushConfig::new(),
+            FcmOptions::create(),
+        );
     }
 
     /**
@@ -84,50 +80,37 @@ final class CloudMessage implements Message
      */
     public static function fromArray(array $data): self
     {
-        if (count(array_intersect(array_keys($data), MessageTarget::TYPES)) > 1) {
+        if ($data === []) {
+            return self::new();
+        }
+
+        if (count(array_intersect_key($data, array_flip(MessageTarget::TYPES))) > 1) {
             throw new InvalidArgument(
                 'A message can only have one of the following targets: '
                 .implode(', ', MessageTarget::TYPES),
             );
         }
 
-        $new = new self(self::determineTargetFromArray($data));
+        $payload = $data['data'] ?? [];
+        $notification = $data['notification'] ?? [];
+        $android = $data['android'] ?? [];
+        $apns = $data['apns'] ?? [];
+        $webPush = $data['webpush'] ?? [];
+        $options = $data['fcm_options'] ?? [];
 
-        $messageData = $data['data'] ?? null;
-        if ($messageData !== null) {
-            $new = $new->withData($messageData);
-        }
-
-        $notification = $data['notification'] ?? null;
-        if ($notification !== null) {
-            $new = $new->withNotification($notification);
-        }
-
-        $androidConfig = $data['android'] ?? null;
-        if ($androidConfig !== null) {
-            $new = $new->withAndroidConfig($androidConfig);
-        }
-
-        $apnsConfig = $data['apns'] ?? null;
-        if ($apnsConfig !== null) {
-            $new = $new->withApnsConfig($apnsConfig);
-        }
-
-        $webPushConfig = $data['webpush'] ?? null;
-        if ($webPushConfig !== null) {
-            $new = $new->withWebPushConfig($webPushConfig);
-        }
-
-        $fcmOptions = $data['fcm_options'] ?? null;
-        if ($fcmOptions !== null) {
-            return $new->withFcmOptions($fcmOptions);
-        }
-
-        return $new;
+        return new self(
+            self::determineTargetFromArray($data),
+            $payload instanceof MessageData ? $payload : MessageData::fromArray($payload),
+            $notification instanceof Notification ? $notification : Notification::fromArray($notification),
+            $android instanceof AndroidConfig ? $android : AndroidConfig::fromArray($android),
+            $apns instanceof ApnsConfig ? $apns : ApnsConfig::fromArray($apns),
+            $webPush instanceof WebPushConfig ? $webPush : WebPushConfig::fromArray($webPush),
+            $options instanceof FcmOptions ? $options : FcmOptions::fromArray($options),
+        );
     }
 
     /**
-     * @param MessageData|array<non-empty-string, string> $data
+     * @param MessageData|array<int|non-empty-string, string> $data
      *
      * @throws InvalidArgumentException
      */
@@ -312,11 +295,11 @@ final class CloudMessage implements Message
             'fcm_options' => $this->fcmOptions,
         ];
 
-        $data = Json::decode(Json::encode($data), true);
-
         if ($this->target->type() !== MessageTarget::UNKNOWN) {
             $data[$this->target->type()] = $this->target->value();
         }
+
+        $data = Json::decode(Json::encode($data), true);
 
         return array_filter(
             $data,
@@ -329,19 +312,10 @@ final class CloudMessage implements Message
      */
     private static function determineTargetFromArray(array $data): MessageTarget
     {
-        $targetValue = $data[MessageTarget::CONDITION] ?? null;
-        if ($targetValue !== null) {
-            return MessageTarget::with(MessageTarget::CONDITION, $targetValue);
-        }
-
-        $targetValue = $data[MessageTarget::TOKEN] ?? null;
-        if ($targetValue !== null) {
-            return MessageTarget::with(MessageTarget::TOKEN, $targetValue);
-        }
-
-        $targetValue = $data[MessageTarget::TOPIC] ?? null;
-        if ($targetValue !== null) {
-            return MessageTarget::with(MessageTarget::TOPIC, $targetValue);
+        foreach ([MessageTarget::CONDITION, MessageTarget::TOKEN, MessageTarget::TOPIC] as $type) {
+            if (isset($data[$type])) {
+                return MessageTarget::with($type, $data[$type]);
+            }
         }
 
         return MessageTarget::with(MessageTarget::UNKNOWN, 'unknown');

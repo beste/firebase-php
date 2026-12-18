@@ -150,19 +150,14 @@ class UserQuery implements JsonSerializable
 
     public function jsonSerialize(): array
     {
-        $data = array_filter([
+        return array_filter([
             'returnUserInfo' => true,
             'limit' => $this->limit,
             'offset' => $this->offset,
             'sortBy' => $this->sortBy,
             'order' => $this->order,
-        ], fn(int|bool|null|string $value): bool => $value !== null);
-
-        if ($this->filter !== null) {
-            $data['expression'] = $this->filter;
-        }
-
-        return $data;
+            'expression' => $this->filter,
+        ], static fn(mixed $value): bool => $value !== null);
     }
 
     /**

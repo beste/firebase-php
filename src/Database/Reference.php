@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Database;
 
-use Kreait\Firebase\Database\Query\Sorter\Noop;
 use Kreait\Firebase\Exception\DatabaseException;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\OutOfRangeException;
@@ -17,7 +16,6 @@ use function array_map;
 use function basename;
 use function dirname;
 use function is_array;
-use function ltrim;
 use function sprintf;
 use function trim;
 
@@ -75,13 +73,15 @@ final readonly class Reference implements Stringable
      */
     public function getParent(): self
     {
-        if ($this->getPath() === '') {
+        $path = $this->getPath();
+
+        if ($path === '') {
             throw new OutOfRangeException('Cannot get parent of root reference');
         }
 
-        $parentPath = dirname($this->getPath());
+        $parent = dirname($path);
 
-        return new self($this->uri->withPath('/'.ltrim($parentPath, '/')), $this->apiClient);
+        return $parent === '.' ? $this->getRoot() : new self($this->uri->withPath('/'.$parent), $this->apiClient);
     }
 
     /**
@@ -102,7 +102,7 @@ final readonly class Reference implements Stringable
      */
     public function getChild(string $path): self
     {
-        $childPath = '/'.trim(trim($this->uri->getPath(), '/').'/'.trim($path, '/'), '/');
+        $childPath = '/'.trim($this->getPath().'/'.trim($path, '/'), '/');
 
         try {
             return new self($this->uri->withPath($childPath), $this->apiClient);
@@ -112,8 +112,6 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Generates a new Query object ordered by the specified child key.
-     *
      * @see Query::orderByChild()
      */
     public function orderByChild(string $path): Query
@@ -122,8 +120,6 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Generates a new Query object ordered by key.
-     *
      * @see Query::orderByKey()
      */
     public function orderByKey(): Query
@@ -132,8 +128,6 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Generates a new Query object ordered by child values.
-     *
      * @see Query::orderByValue()
      */
     public function orderByValue(): Query
@@ -142,8 +136,6 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Generates a new Query limited to the first specific number of children.
-     *
      * @see Query::limitToFirst()
      */
     public function limitToFirst(int $limit): Query
@@ -152,8 +144,6 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Generates a new Query object limited to the last specific number of children.
-     *
      * @see Query::limitToLast()
      */
     public function limitToLast(int $limit): Query
@@ -162,8 +152,6 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Creates a Query with the specified starting point (inclusive).
-     *
      * @see Query::startAt()
      */
     public function startAt(bool|string|int|float $value): Query
@@ -172,8 +160,6 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Creates a Query with the specified starting point (exclusive).
-     *
      * @see Query::startAfter()
      */
     public function startAfter(bool|string|int|float $value): Query
@@ -182,8 +168,6 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Creates a Query with the specified ending point (inclusive).
-     *
      * @see Query::endAt()
      */
     public function endAt(bool|string|int|float $value): Query
@@ -192,8 +176,6 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Creates a Query with the specified ending point (exclusive).
-     *
      * @see Query::endBefore()
      */
     public function endBefore(bool|string|int|float $value): Query
@@ -202,8 +184,6 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Creates a Query which includes children which match the specified value.
-     *
      * @see Query::equalTo()
      */
     public function equalTo(bool|string|int|float $value): Query
@@ -212,8 +192,6 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Creates a Query with shallow results.
-     *
      * @see Query::shallow()
      */
     public function shallow(): Query
@@ -251,22 +229,17 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Write data to this database location.
+     * Replace this location and its children. Passing null removes them.
      *
-     * This will overwrite any data at this location and all child locations.
-     *
-     * Passing null for the new value is equivalent to calling {@see remove()}:
-     * all data at this location or any child location will be deleted.
-     *
-     * @throws DatabaseException if the API reported an error
+     * @throws DatabaseException
      */
     public function set(mixed $value): self
     {
         if ($value === null) {
-            $this->apiClient->remove($this->uri->getPath());
-        } else {
-            $this->apiClient->set($this->uri->getPath(), $value);
+            return $this->remove();
         }
+
+        $this->apiClient->set($this->uri->getPath(), $value);
 
         return $this;
     }
@@ -284,19 +257,10 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Generates a new child location using a unique key and returns its reference.
+     * Create a child with a unique, time-ordered key and return its reference.
+     * Without a value, the child remains empty.
      *
-     * This is the most common pattern for adding data to a collection of items.
-     *
-     * If you provide a value to push(), the value will be written to the generated location.
-     * If you don't pass a value, nothing will be written to the database and the child
-     * will remain empty (but you can use the reference elsewhere).
-     *
-     * The unique key generated by push() are ordered by the current time, so the resulting
-     * list of items will be chronologically sorted. The keys are also designed to be
-     * unguessable (they contain 72 random bits of entropy).
-     *
-     * @throws DatabaseException if the API reported an error
+     * @throws DatabaseException
      */
     public function push(mixed $value = null): self
     {
@@ -309,11 +273,9 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Remove the data at this database location.
+     * Delete this location and its children.
      *
-     * Any data at child locations will also be deleted.
-     *
-     * @throws DatabaseException if the API reported an error
+     * @throws DatabaseException
      */
     public function remove(): self
     {
@@ -323,41 +285,23 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Remove the data at the given locations.
+     * Delete the given paths and their children.
      *
-     * Each location can either be a simple property (for example, "name"), or a relative path
-     * (for example, "name/first") from the current location to the data to remove.
-     *
-     * Any data at child locations will also be deleted.
-     *
-     * @param string[] $keys Locations to remove
+     * @param string[] $keys Paths relative to this reference
      *
      * @throws DatabaseException
      */
     public function removeChildren(array $keys): self
     {
-        $this->update(
-            array_fill_keys($keys, null),
-        );
-
-        return $this;
+        return $this->update(array_fill_keys($keys, null));
     }
 
     /**
-     * Writes multiple values to the database at once.
-     *
-     * The values argument contains multiple property/value pairs that will be written to the database together.
-     * Each child property can either be a simple property (for example, "name"), or a relative path
-     * (for example, "name/first") from the current location to the data to update.
-     *
-     * As opposed to the {@see set()} method, update() can be use to selectively update only the referenced properties
-     * at the current location (instead of replacing all the child properties at the current location).
-     *
-     * Passing null to {see update()} will remove the data at this location.
+     * Update only the given relative paths. A null value deletes that path.
      *
      * @param array<mixed> $values
      *
-     * @throws DatabaseException if the API reported an error
+     * @throws DatabaseException
      */
     public function update(array $values): self
     {
@@ -367,15 +311,7 @@ final readonly class Reference implements Stringable
     }
 
     /**
-     * Returns the absolute URL for this location.
-     *
-     * This method returns a URL that is ready to be put into a browser, curl command, or a
-     * {@see Database::getReferenceFromUrl()} call. Since all of those expect the URL
-     * to be url-encoded, toString() returns an encoded URL.
-     *
-     * Append '.json' to the URL when typed into a browser to download JSON formatted data.
-     * If the location is secured (not publicly readable),
-     * you will get a permission-denied error.
+     * Returns the encoded URL. Append '.json' to read it through the REST API.
      */
     public function getUri(): UriInterface
     {
@@ -387,6 +323,6 @@ final readonly class Reference implements Stringable
      */
     private function query(): Query
     {
-        return new Query($this, $this->apiClient, [], new Noop());
+        return new Query($this, $this->apiClient);
     }
 }

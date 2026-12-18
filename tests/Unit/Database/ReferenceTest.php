@@ -10,11 +10,15 @@ use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\Uri;
 use Kreait\Firebase\Database;
 use Kreait\Firebase\Database\ApiClient;
+use Kreait\Firebase\Database\Reference;
+use Kreait\Firebase\Database\Transaction;
 use Kreait\Firebase\Database\UrlBuilder;
+use Kreait\Firebase\Exception\Database\DatabaseError;
 use Kreait\Firebase\Exception\DatabaseApiExceptionConverter;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\OutOfRangeException;
 use Kreait\Firebase\Http\ErrorResponseParser;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -43,6 +47,8 @@ final class ReferenceTest extends TestCase
     {
         $root = $this->database->getReference();
         $this->assertNull($root->getKey());
+        $this->assertSame('', $this->database->getReference('   ')->getPath());
+        $this->assertSame((string) $root, (string) $root->getChild('users')->getParent());
         $this->assertSame('', $root->getPath());
         $this->assertSame('https://project.firebaseio.com/', (string) $root);
 
@@ -84,5 +90,90 @@ final class ReferenceTest extends TestCase
 
         $this->expectException(OutOfRangeException::class);
         $ref->getChildKeys();
+    }
+
+    #[TestWith(['snapshot'])]
+    #[TestWith(['set'])]
+    #[TestWith(['remove'])]
+    public function testTransactionRejectsAnotherDatabase(string $operation): void
+    {
+        $other = new Database(
+            new Uri('https://other.firebaseio.com'),
+            new ApiClient(new Client(['handler' => $this->mock]), UrlBuilder::create('https://other.firebaseio.com'), new DatabaseApiExceptionConverter(new ErrorResponseParser())),
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->database->runTransaction(function (Transaction $transaction) use ($operation, $other): void {
+            $foreign = $other->getReference('users');
+            if ($operation === 'snapshot') {
+                $transaction->snapshot($foreign);
+
+                return;
+            }
+
+            $this->mock->append(new Response(200, ['ETag' => 'local'], '{}'));
+            $transaction->snapshot($this->database->getReference('users'));
+            if ($operation === 'set') {
+                $transaction->set($foreign, 'changed');
+            } else {
+                $transaction->remove($foreign);
+            }
+        });
+    }
+
+    public function testGetReferenceFromUrlRejectsMalformedUriWithSdkException(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->database->getReferenceFromUrl('http://[invalid');
+    }
+
+    public function testMalformedResponsesThrowDatabaseError(): void
+    {
+        $this->mock->append(
+            new Response(200, [], '<html>bad</html>'),
+            new Response(200, [], '{}'),
+            new Response(200, [], '{"name":null}'),
+            new Response(200, [], '{"name":""}'),
+            new Response(200, [], 'null'),
+            new Response(200, [], 'null'),
+            new Response(200, [], '{"name":"-N123"}'),
+        );
+
+        foreach ([
+            fn(): mixed => $this->database->getReference('items')->getValue(),
+            fn(): Reference => $this->database->getReference('items')->push(['a' => 1]),
+            fn(): Reference => $this->database->getReference('items')->push(['a' => 1]),
+            fn(): Reference => $this->database->getReference('items')->push(['a' => 1]),
+            fn(): Reference => $this->database->getReference('items')->push(['a' => 1]),
+            $this->database->getRuleSet(...),
+        ] as $index => $call) {
+            try {
+                $call();
+                $this->fail('Expected DatabaseError for case #'.$index);
+            } catch (DatabaseError) {
+                // Expected
+            }
+        }
+
+        $this->assertSame('items/-N123', $this->database->getReference('items')->push(['a' => 1])->getPath());
+        $this->assertCount(0, $this->mock);
+    }
+
+    public function testApiClientFailsOn400WhenClientDisablesHttpErrors(): void
+    {
+        $database = new Database(
+            new Uri('https://project.firebaseio.com'),
+            new ApiClient(
+                new Client([
+                    'handler' => new MockHandler([new Response(400, [], '{"error":"Bad request"}')]),
+                    'http_errors' => false,
+                ]),
+                UrlBuilder::create('https://project.firebaseio.com'),
+                new DatabaseApiExceptionConverter(new ErrorResponseParser()),
+            ),
+        );
+
+        $this->expectException(DatabaseError::class);
+        $database->getReference('items')->getValue();
     }
 }

@@ -6,6 +6,7 @@ namespace Kreait\Firebase\Tests\Unit\Exception;
 
 use Beste\Json;
 use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Iterator;
@@ -46,6 +47,17 @@ final class AuthApiExceptionConverterTest extends TestCase
     protected function setUp(): void
     {
         $this->converter = new AuthApiExceptionConverter(new ErrorResponseParser());
+    }
+
+    public function testRequestFailureWithoutAResponseKeepsTheOriginalError(): void
+    {
+        $failure = new RequestException('Request failed', new Request('POST', 'https://example.com'));
+
+        $error = $this->converter->convertException($failure);
+
+        $this->assertInstanceOf(AuthError::class, $error);
+        $this->assertSame('Request failed', $error->getMessage());
+        $this->assertSame($failure, $error->getPrevious());
     }
 
     public function testItConvertsARequestExceptionThatDoesNotIncludeValidJson(): void

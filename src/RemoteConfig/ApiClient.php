@@ -6,12 +6,16 @@ namespace Kreait\Firebase\RemoteConfig;
 
 use Beste\Json;
 use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Psr7\Request;
 use Kreait\Firebase\Exception\RemoteConfigApiExceptionConverter;
 use Kreait\Firebase\Exception\RemoteConfigException;
 use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
 use function array_filter;
+use function in_array;
+use function is_array;
 
 /**
  * @internal
@@ -51,16 +55,7 @@ final readonly class ApiClient
      */
     public function validateTemplate(Template $template): ResponseInterface
     {
-        return $this->requestApi('PUT', 'remoteConfig', [
-            'headers' => [
-                'Content-Type' => 'application/json; UTF-8',
-                'If-Match' => $template->etag(),
-            ],
-            'query' => [
-                'validate_only' => 'true',
-            ],
-            'body' => Json::encode($template),
-        ]);
+        return $this->putTemplate($template, validateOnly: true);
     }
 
     /**
@@ -68,13 +63,7 @@ final readonly class ApiClient
      */
     public function publishTemplate(Template $template): ResponseInterface
     {
-        return $this->requestApi('PUT', 'remoteConfig', [
-            'headers' => [
-                'Content-Type' => 'application/json; UTF-8',
-                'If-Match' => $template->etag(),
-            ],
-            'body' => Json::encode($template),
-        ]);
+        return $this->putTemplate($template);
     }
 
     /**
@@ -84,26 +73,17 @@ final readonly class ApiClient
      */
     public function listVersions(FindVersions $query, ?string $nextPageToken = null): ResponseInterface
     {
-        $uri = $this->baseUri.':listVersions';
-
-        $since = $query->since();
-        $until = $query->until();
         $lastVersionNumber = $query->lastVersionNumber();
         $pageSize = $query->pageSize();
 
-        $since = $since?->format('Y-m-d\TH:i:s.v\Z');
-        $until = $until?->format('Y-m-d\TH:i:s.v\Z');
-        $lastVersionNumber = $lastVersionNumber instanceof VersionNumber ? (string) $lastVersionNumber : null;
-        $pageSize = $pageSize !== null ? (string) $pageSize : null;
-
-        return $this->requestApi('GET', $uri, [
+        return $this->requestApi('GET', $this->baseUri.':listVersions', [
             'query' => array_filter([
-                'startTime' => $since,
-                'endTime' => $until,
-                'endVersionNumber' => $lastVersionNumber,
-                'pageSize' => $pageSize,
+                'startTime' => $query->since()?->format('Y-m-d\TH:i:s.v\Z'),
+                'endTime' => $query->until()?->format('Y-m-d\TH:i:s.v\Z'),
+                'endVersionNumber' => $lastVersionNumber instanceof VersionNumber ? (string) $lastVersionNumber : null,
+                'pageSize' => $pageSize !== null ? (string) $pageSize : null,
                 'pageToken' => $nextPageToken,
-            ], fn(?string $value): bool => $value !== null),
+            ], static fn(?string $value): bool => $value !== null),
         ]);
     }
 
@@ -112,9 +92,7 @@ final readonly class ApiClient
      */
     public function rollbackToVersion(VersionNumber $versionNumber): ResponseInterface
     {
-        $uri = $this->baseUri.':rollback';
-
-        return $this->requestApi('POST', $uri, [
+        return $this->requestApi('POST', $this->baseUri.':rollback', [
             'json' => [
                 'version_number' => (string) $versionNumber,
             ],
@@ -122,21 +100,80 @@ final readonly class ApiClient
     }
 
     /**
+     * @throws RemoteConfigException
+     */
+    private function putTemplate(Template $template, bool $validateOnly = false): ResponseInterface
+    {
+        $options = [
+            'headers' => [
+                'Content-Type' => 'application/json; UTF-8',
+                'If-Match' => $template->etag(),
+            ],
+            'body' => $this->encodeTemplate($template),
+        ];
+
+        if ($validateOnly) {
+            $options['query'] = ['validate_only' => 'true'];
+        }
+
+        return $this->requestApi('PUT', 'remoteConfig', $options);
+    }
+
+    private function encodeTemplate(Template $template): string
+    {
+        $payload = $template->jsonSerialize();
+
+        if (is_array($payload['parameters'])) {
+            foreach ($payload['parameters'] as $name => $parameter) {
+                if (isset($parameter['conditionalValues'])) {
+                    $payload['parameters'][$name]['conditionalValues'] = (object) $parameter['conditionalValues'];
+                }
+            }
+
+            $payload['parameters'] = (object) $payload['parameters'];
+        }
+
+        if (is_array($payload['parameterGroups'])) {
+            foreach ($payload['parameterGroups'] as $groupName => $group) {
+                if (isset($group['parameters'])) {
+                    foreach ($group['parameters'] as $paramName => $parameter) {
+                        if (isset($parameter['conditionalValues'])) {
+                            $group['parameters'][$paramName]['conditionalValues'] = (object) $parameter['conditionalValues'];
+                        }
+                    }
+
+                    $payload['parameterGroups'][$groupName]['parameters'] = (object) $group['parameters'];
+                }
+            }
+
+            $payload['parameterGroups'] = (object) $payload['parameterGroups'];
+        }
+
+        return Json::encode($payload);
+    }
+
+    /**
      * @param non-empty-string $method
      * @param non-empty-string $uri
-     * @param array<string, mixed>|null $options
+     * @param array<string, mixed> $options
      *
      * @throws RemoteConfigException
      */
-    private function requestApi(string $method, string $uri, ?array $options = null): ResponseInterface
+    private function requestApi(string $method, string $uri, array $options = []): ResponseInterface
     {
-        $options ??= [];
         $options['decode_content'] = 'gzip';
+        $options['http_errors'] = true;
 
         try {
-            return $this->client->request($method, $uri, $options);
+            $response = $this->client->request($method, $uri, $options);
         } catch (Throwable $e) {
             throw $this->errorHandler->convertException($e);
         }
+
+        if ($response->getStatusCode() >= 400) {
+            throw $this->errorHandler->convertException(RequestException::create(new Request($method, $uri), $response));
+        }
+
+        return $response;
     }
 }

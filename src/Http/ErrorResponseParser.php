@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Kreait\Firebase\Http;
 
 use Beste\Json;
+use GuzzleHttp\Exception\RequestException;
 use Psr\Http\Message\ResponseInterface;
+use stdClass;
 use UnexpectedValueException;
 
 use function is_string;
@@ -15,36 +17,66 @@ use function is_string;
  */
 final class ErrorResponseParser
 {
+    /** @return array{string, int} */
+    public function parseRequestException(RequestException $exception): array
+    {
+        $response = method_exists($exception, 'getResponse') ? $exception->getResponse() : null;
+
+        if ($response instanceof ResponseInterface) {
+            return [$this->getErrorReasonFromResponse($response), $response->getStatusCode()];
+        }
+
+        return [$exception->getMessage(), $exception->getCode()];
+    }
+
     public function getErrorReasonFromResponse(ResponseInterface $response): string
+    {
+        return $this->parseResponse($response)[0];
+    }
+
+    /**
+     * @return array{0: string, 1: array<mixed>}
+     */
+    public function parseResponse(ResponseInterface $response): array
     {
         $responseBody = (string) $response->getBody();
 
         try {
-            $data = Json::decode($responseBody, true);
+            $decoded = Json::decode($responseBody, false);
         } catch (UnexpectedValueException) {
-            return $responseBody;
+            return [$responseBody, []];
         }
 
-        if (is_string($data['error']['message'] ?? null)) {
-            return $data['error']['message'];
+        if (!($decoded instanceof stdClass)) {
+            return [$responseBody, []];
         }
 
-        if (is_string($data['error'] ?? null)) {
-            return $data['error'];
-        }
+        $data = Json::decode($responseBody, true);
 
-        return $responseBody;
+        $reason = match (true) {
+            is_string($data['error']['message'] ?? null) => $data['error']['message'],
+            is_string($data['error'] ?? null) => $data['error'],
+            default => $responseBody,
+        };
+
+        return [$reason, $data];
     }
 
-    /**
-     * @return array<mixed>
-     */
-    public function getErrorsFromResponse(ResponseInterface $response): array
+    public static function extractErrorMessage(ResponseInterface $response, string $fallbackMessage): string
     {
         try {
-            return Json::decode((string) $response->getBody(), true);
+            $decoded = Json::decode((string) $response->getBody(), false);
         } catch (UnexpectedValueException) {
-            return [];
+            return $fallbackMessage;
         }
+
+        if (!($decoded instanceof stdClass)) {
+            return $fallbackMessage;
+        }
+
+        $error = $decoded->error ?? null;
+        $message = $error instanceof stdClass ? ($error->message ?? null) : null;
+
+        return is_string($message) && $message !== '' ? $message : $fallbackMessage;
     }
 }

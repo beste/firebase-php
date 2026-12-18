@@ -71,4 +71,34 @@ final class AuthResourceUrlBuilderTest extends TestCase
         $url = $this->builder->getUrl();
         $this->assertStringNotContainsString('?', $url);
     }
+
+    public function testProjectAwareBuilderIncludesProjectAndRespectsEmulator(): void
+    {
+        $builder = AuthResourceUrlBuilder::forProject('my-project');
+
+        $this->assertSame('https://identitytoolkit.googleapis.com/v1/projects/my-project/accounts:lookup', $builder->getUrl('/accounts:lookup'));
+
+        putenv('FIREBASE_AUTH_EMULATOR_HOST=localhost:1234');
+        $emulated = AuthResourceUrlBuilder::forProject('my-project');
+
+        $this->assertSame('http://localhost:1234/identitytoolkit.googleapis.com/v1/projects/my-project', $emulated->getUrl());
+    }
+
+    public function testTenantAwareBuilderIncludesProjectAndTenantAndRespectsEmulator(): void
+    {
+        $builder = AuthResourceUrlBuilder::forProjectAndTenant('my-project', 'my-tenant');
+
+        $this->assertSame(
+            'https://identitytoolkit.googleapis.com/v1/projects/my-project/tenants/my-tenant/accounts:lookup?a=1',
+            $builder->getUrl('/accounts:lookup', ['a' => '1']),
+        );
+
+        putenv('FIREBASE_AUTH_EMULATOR_HOST=localhost:1234');
+        $emulated = AuthResourceUrlBuilder::forProjectAndTenant('my-project', 'my-tenant');
+
+        $this->assertSame(
+            'http://localhost:1234/identitytoolkit.googleapis.com/v1/projects/my-project/tenants/my-tenant',
+            $emulated->getUrl(),
+        );
+    }
 }

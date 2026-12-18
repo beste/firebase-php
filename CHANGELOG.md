@@ -9,9 +9,44 @@ Please update your remote URL if you have forked or cloned the repository.
 
 ## Unreleased
 
+### Factory
+
+* Changing the service account or project on a factory now refreshes derived database and storage defaults.
+  Replacing the service account also clears cached credentials.
+
+### App Check
+
+* Token exchange and debug token helpers mark token payloads with `#[SensitiveParameter]` to keep tokens out of stack traces.
+
+### Authentication
+
+* If Firebase returns malformed JSON, creating a session cookie now throws `FailedToCreateSessionCookie`
+  and creating an email action link throws `FailedToCreateActionLink`.
+* User updates now accept the UID `"0"` and keep repeated attribute deletions in a JSON list.
+* Malformed `mfaInfo` payloads in user records now throw `AuthError` instead of returning `null`.
+* `SignInResult::fromData()` marks its payload with `#[SensitiveParameter]` to keep tokens out of stack traces.
+
+### Cloud Messaging
+
+* Validation reports and retries preserve the recipient and payload of raw and custom messages.
+  Custom message snapshots keep empty JSON objects and objects with consecutive keys starting at zero intact.
+* Topic names are checked in full before sending a batch. Both `/topic/` and `/topics/` prefixes are accepted.
+* Topic subscription requests deduplicate normalized topic names before running in batches of up to 25.
+  `unsubscribeFromAllTopics()` processes each token once and returns an error string for that token if a removal fails.
+
 ### Realtime Database
 
 * Fixed `Reference::getChild()` producing a leading double slash in the URI path when called on the root reference.
+* `getParent()` now returns the root for top-level references. Transactions reject references to another database host.
+* Snapshot lookups and `orderByChild()` interpret paths literally, including hyphenated and numeric keys.
+  The SDK no longer requires `mtdowling/jmespath.php`. Require it directly if your application uses it.
+
+### Remote Config
+
+* `validate()` and `publish()` reject missing conditions in grouped parameters before sending a request.
+  Draft templates can still be serialized. `Template::fromArray()` checks conditions on import.
+* `listVersions()` propagates exceptions thrown into the generator instead of wrapping them in `RemoteConfigError`.
+* `Template::etag()` is now part of the public API.
 
 ## 8.8.0 - 2026-12-07
 

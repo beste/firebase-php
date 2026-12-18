@@ -11,7 +11,7 @@ use SensitiveParameter;
  */
 final class SignInWithEmailAndPassword implements IsTenantAware, SignIn
 {
-    private ?string $tenantId = null;
+    use HasTenantId;
 
     private function __construct(private readonly string $email, #[SensitiveParameter] private readonly string $clearTextPassword)
     {
@@ -30,18 +30,5 @@ final class SignInWithEmailAndPassword implements IsTenantAware, SignIn
     public function clearTextPassword(): string
     {
         return $this->clearTextPassword;
-    }
-
-    public function withTenantId(string $tenantId): self
-    {
-        $action = clone $this;
-        $action->tenantId = $tenantId;
-
-        return $action;
-    }
-
-    public function tenantId(): ?string
-    {
-        return $this->tenantId;
     }
 }

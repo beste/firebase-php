@@ -11,7 +11,7 @@ use SensitiveParameter;
  */
 final class SignInWithEmailAndOobCode implements IsTenantAware, SignIn
 {
-    private ?string $tenantId = null;
+    use HasTenantId;
 
     private function __construct(private readonly string $email, #[SensitiveParameter] private readonly string $oobCode)
     {
@@ -22,14 +22,6 @@ final class SignInWithEmailAndOobCode implements IsTenantAware, SignIn
         return new self($email, $oobCode);
     }
 
-    public function withTenantId(string $tenantId): self
-    {
-        $action = clone $this;
-        $action->tenantId = $tenantId;
-
-        return $action;
-    }
-
     public function email(): string
     {
         return $this->email;
@@ -38,10 +30,5 @@ final class SignInWithEmailAndOobCode implements IsTenantAware, SignIn
     public function oobCode(): string
     {
         return $this->oobCode;
-    }
-
-    public function tenantId(): ?string
-    {
-        return $this->tenantId;
     }
 }

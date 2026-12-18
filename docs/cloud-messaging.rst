@@ -608,6 +608,20 @@ The result is an array with three keys containing the checked tokens:
 * ``unknown`` contains all tokens that are valid, but **not** registered to the current Firebase project
 * ``invalid`` contains all invalid (=malformed) tokens
 
+If a check fails because of a network, authentication or server error, the token can be missing
+from all three lists. Keep those tokens and retry after resolving the error. To see the error for each
+device, use a validation-only multicast request instead.
+
+.. code-block:: php
+
+    $report = $messaging->sendMulticast([], $tokens, validateOnly: true);
+
+    foreach ($report->failures()->getItems() as $failure) {
+        $token = $failure->target()->value();
+        $error = $failure->error();
+        // Decide whether to retry this token based on the error.
+    }
+
 ****************
 Topic management
 ****************
@@ -622,10 +636,23 @@ You can subscribe one or multiple devices to one or multiple messaging topics wi
     $result = $messaging->unsubscribeFromTopic($topic, $registrationTokenOrTokens);
     $result = $messaging->unsubscribeFromTopics($topics, $registrationTokenOrTokens);
 
-    $result = $messaging->unsubscribeFromAllTopics($registrationTokenOrTokens);
+Each topic maps to statuses keyed by registration token. Check each status for ``OK``.
+If the whole request for a topic fails, including an HTTP 429 quota error, its value is an error string.
 
-The result will return an array in which the keys are the topic names, and the values are the operation
-results for the individual tokens.
+.. code-block:: php
+
+    // Example result from subscribeToTopics()
+    [
+        'news' => ['token1' => 'OK', 'token2' => 'NOT_FOUND'],
+        'sports' => 'Connection timed out',
+    ];
+
+``unsubscribeFromAllTopics()`` groups results by token. Each token maps to the list of removed
+topics or an error string if the lookup or a removal failed. Some removals may already have succeeded.
+
+.. code-block:: php
+
+    $result = $messaging->unsubscribeFromAllTopics($registrationTokenOrTokens);
 
 .. note::
     You can subscribe up to 1,000 devices in a single request. If you provide an array with over 1,000
@@ -814,15 +841,15 @@ not indicate a problem with your project's credentials.
 Quota exceeded
 --------------
 
-The frequency of new subscriptions is rate-limited per project. If you send too many subscription requests
-in a short period of time, FCM servers will respond with a 429 RESOURCE_EXHAUSTED ("quota exceeded") response.
+When a single ``send()`` request exceeds its quota, the SDK throws ``QuotaExceeded``.
+For topic subscriptions, check the per-topic results described in `Topic management`_.
 
 .. code-block:: php
 
     use Kreait\Firebase\Exception\Messaging\QuotaExceeded;
 
     try {
-        $messaging->subscribeToTopic($topic, $registrationTokenOrTokens);
+        $messaging->send($message);
     } catch (QuotaExceeded $e) {
         echo $e->getMessage();
         print_r($e->errors());
@@ -830,7 +857,7 @@ in a short period of time, FCM servers will respond with a 429 RESOURCE_EXHAUSTE
     }
 
 The ``QuotaExceeded`` exception provides a ``retryAfter()`` method which returns a ``DateTimeImmutable`` instance
-(or ``null`` if not provided by the server) indicating when you can retry sending a subscription request.
+(or ``null`` if not provided by the server) indicating when you can retry sending the message.
 
 Server errors
 -------------

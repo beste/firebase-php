@@ -8,10 +8,12 @@ use Beste\Json;
 use JsonSerializable;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 use function array_unique;
+use function array_values;
+use function in_array;
 use function is_array;
 use function is_string;
-use function mb_strtolower;
 use function preg_replace;
+use function strtolower;
 
 final class UpdateUser implements JsonSerializable
 {
@@ -58,113 +60,58 @@ final class UpdateUser implements JsonSerializable
         $request = self::withEditableProperties(new self(), $properties);
 
         foreach ($properties as $key => $value) {
-            switch (mb_strtolower((string) preg_replace('/[^a-z]/i', '', $key))) {
-                case 'deletephoto':
-                case 'deletephotourl':
-                case 'removephoto':
-                case 'removephotourl':
-                    $request = $request->withRemovedPhotoUrl();
+            $normalizedKey = strtolower((string) preg_replace('/[^a-z]/i', '', $key));
 
-                    break;
+            $request = match ($normalizedKey) {
+                'deletephoto', 'deletephotourl', 'removephoto', 'removephotourl' => $request->withRemovedPhotoUrl(),
+                'deletedisplayname', 'removedisplayname' => $request->withRemovedDisplayName(),
+                'deleteemail', 'removeemail' => $request->withRemovedEmail(),
+                'deleteattribute', 'deleteattributes' => self::applyDeletedAttributes($request, (array) $value),
+                'customattributes', 'customclaims' => $request->withCustomAttributes($value),
+                'phonenumber', 'phone' => in_array($value, [null, ''], true) ? $request->withRemovedPhoneNumber() : $request,
+                'deletephone', 'deletephonenumber', 'removephone', 'removephonenumber' => $request->withRemovedPhoneNumber(),
+                'deleteprovider', 'deleteproviders', 'removeprovider', 'removeproviders' => self::applyDeletedProviders($request, $value),
+                'resetmultifactor' => $value === true ? $request->resetMultiFactor() : $request,
+                'multifactors' => $request->withMultiFactors($value),
+                default => $request,
+            };
+        }
 
-                case 'deletedisplayname':
-                case 'removedisplayname':
-                    $request = $request->withRemovedDisplayName();
+        return $request;
+    }
 
-                    break;
-
-                case 'deleteemail':
-                case 'removeemail':
-                    $request = $request->withRemovedEmail();
-
-                    break;
-
-                case 'deleteattribute':
-                case 'deleteattributes':
-                    foreach ((array) $value as $deleteAttribute) {
-                        if (!is_string($deleteAttribute)) {
-                            continue;
-                        }
-
-                        if ($deleteAttribute === '') {
-                            continue;
-                        }
-
-                        $deleteAttribute = preg_replace('/[^a-z]/i', '', $deleteAttribute);
-
-                        if ($deleteAttribute === null) {
-                            continue;
-                        }
-
-                        switch (mb_strtolower($deleteAttribute)) {
-                            case 'displayname':
-                                $request = $request->withRemovedDisplayName();
-
-                                break;
-
-                            case 'photo':
-                            case 'photourl':
-                                $request = $request->withRemovedPhotoUrl();
-
-                                break;
-
-                            case 'email':
-                                $request = $request->withRemovedEmail();
-
-                                break;
-                        }
-                    }
-
-                    break;
-
-                case 'customattributes':
-                case 'customclaims':
-                    $request = $request->withCustomAttributes($value);
-
-                    break;
-
-                case 'phonenumber':
-                case 'phone':
-                    if (in_array($value, [false, null, ''], true)) {
-                        $request = $request->withRemovedPhoneNumber();
-                    }
-
-                    break;
-
-                case 'deletephone':
-                case 'deletephonenumber':
-                case 'removephone':
-                case 'removephonenumber':
-                    $request = $request->withRemovedPhoneNumber();
-
-                    break;
-
-                case 'deleteprovider':
-                case 'deleteproviders':
-                case 'removeprovider':
-                case 'removeproviders':
-                    if (is_string($value)) {
-                        $value = [$value];
-                    }
-
-                    foreach ($value as $provider) {
-                        $request = $request->withRemovedProvider($provider);
-                    }
-
-                    break;
-
-                case 'resetmultifactor':
-                    if ($value === true) {
-                        $request = $request->resetMultiFactor();
-                    }
-
-                    break;
-
-                case 'multifactors':
-                    $request = $request->withMultiFactors($value);
-
-                    break;
+    /**
+     * @param array<mixed> $attributes
+     */
+    private static function applyDeletedAttributes(self $request, array $attributes): self
+    {
+        foreach ($attributes as $attribute) {
+            if (!is_string($attribute) || $attribute === '') {
+                continue;
             }
+
+            $request = match (strtolower((string) preg_replace('/[^a-z]/i', '', $attribute))) {
+                'displayname' => $request->withRemovedDisplayName(),
+                'photo', 'photourl' => $request->withRemovedPhotoUrl(),
+                'email' => $request->withRemovedEmail(),
+                default => $request,
+            };
+        }
+
+        return $request;
+    }
+
+    /**
+     * @param iterable<mixed>|string $providers
+     */
+    private static function applyDeletedProviders(self $request, iterable|string $providers): self
+    {
+        if (is_string($providers)) {
+            $providers = [$providers];
+        }
+
+        foreach ($providers as $provider) {
+            $request = $request->withRemovedProvider($provider);
         }
 
         return $request;
@@ -175,7 +122,9 @@ final class UpdateUser implements JsonSerializable
         $request = clone $this;
         $request->phoneNumber = null;
 
-        return $request->withRemovedProvider('phone');
+        $request->providersToDelete[] = 'phone';
+
+        return $request;
     }
 
     /**
@@ -270,11 +219,11 @@ final class UpdateUser implements JsonSerializable
         $data = $this->prepareJsonSerialize();
 
         if (is_array($this->customAttributes)) {
-            $data['customAttributes'] = $this->customAttributes === [] ? '{}' : Json::encode($this->customAttributes);
+            $data['customAttributes'] = Json::encode((object) $this->customAttributes);
         }
 
         if ($this->attributesToDelete !== []) {
-            $data['deleteAttribute'] = array_unique($this->attributesToDelete);
+            $data['deleteAttribute'] = array_values(array_unique($this->attributesToDelete));
         }
 
         if ($this->providersToDelete !== []) {

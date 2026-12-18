@@ -21,6 +21,31 @@ final class CreateUserTest extends TestCase
         $this->assertSame([], $request->jsonSerialize());
     }
 
+    public function testFluentMutatorsReturnNewInstances(): void
+    {
+        $base = CreateUser::new();
+        $steps = [
+            $base->withUid('u1'),
+            $base->withEmail('a@example.com'),
+            $base->withUnverifiedEmail('b@example.com'),
+            $base->withVerifiedEmail('c@example.com'),
+            $base->markEmailAsVerified(),
+            $base->markEmailAsUnverified(),
+            $base->withDisplayName('Jane'),
+            $base->withPhoneNumber('+123456789'),
+            $base->withPhotoUrl('https://example.com/a.jpg'),
+            $base->withClearTextPassword('secret'),
+            $base->markAsEnabled(),
+            $base->markAsDisabled(),
+        ];
+
+        $this->assertSame([], $base->jsonSerialize());
+        foreach ($steps as $next) {
+            $this->assertNotSame($base, $next);
+            $this->assertNotSame([], $next->jsonSerialize());
+        }
+    }
+
     /**
      * @param array<array<string|mixed>> $properties
      * @param array<array<string|mixed>> $expected
@@ -40,6 +65,10 @@ final class CreateUserTest extends TestCase
     {
         $given = ['uid' => 'some-uid'];
         $expected = ['localId' => 'some-uid'];
+        yield 'localId' => [
+            ['localId' => 'some-uid'],
+            $expected,
+        ];
         yield 'email' => [
             $given + ['email' => 'user@example.com'],
             $expected + ['email' => 'user@example.com'],

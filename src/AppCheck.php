@@ -13,13 +13,18 @@ use Kreait\Firebase\AppCheck\DebugToken;
 use Kreait\Firebase\AppCheck\VerifyAppCheckTokenResponse;
 use Kreait\Firebase\Contract\AppCheckWithDebugTokens;
 use Kreait\Firebase\Contract\AppCheckWithReplayProtection;
+use Kreait\Firebase\Exception\AppCheck\AppCheckError;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 use SensitiveParameter;
+use Throwable;
 
+use function array_is_list;
+use function array_key_exists;
 use function bin2hex;
 use function chr;
 use function in_array;
 use function is_array;
+use function is_string;
 use function ord;
 use function preg_match;
 use function random_bytes;
@@ -49,7 +54,7 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
         $customToken = $this->tokenGenerator->createCustomToken($appId, $options);
         $result = $this->client->exchangeCustomToken($appId, $customToken);
 
-        return AppCheckToken::fromArray($result);
+        return $this->appCheckTokenFromArray($result);
     }
 
     public function verifyToken(#[SensitiveParameter] string $appCheckToken): VerifyAppCheckTokenResponse
@@ -67,7 +72,7 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
         $this->assertValidAppId($appId);
         $token ??= $this->generateUuid4();
 
-        return DebugToken::fromArray($this->client->createDebugToken($appId, $displayName, $token), $token);
+        return $this->debugTokenFromArray($this->client->createDebugToken($appId, $displayName, $token), $token);
     }
 
     public function getDebugToken(string $appId, string $debugTokenId): DebugToken
@@ -75,7 +80,7 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
         $this->assertValidAppId($appId);
         $this->assertValidDebugTokenId($debugTokenId);
 
-        return DebugToken::fromArray($this->client->getDebugToken($appId, $debugTokenId));
+        return $this->debugTokenFromArray($this->client->getDebugToken($appId, $debugTokenId));
     }
 
     public function listDebugTokens(string $appId): array
@@ -87,12 +92,21 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
 
         do {
             $result = $this->client->listDebugTokens($appId, $pageToken);
+            $debugTokens = array_key_exists('debugTokens', $result) ? $result['debugTokens'] : [];
 
-            foreach ($result['debugTokens'] ?? [] as $data) {
-                $tokens[] = DebugToken::fromArray($data);
+            if (!is_array($debugTokens) || !array_is_list($debugTokens)) {
+                throw new AppCheckError('Expected API response field "debugTokens" to be a list.');
+            }
+
+            foreach ($debugTokens as $data) {
+                $tokens[] = $this->debugTokenFromArray($data);
             }
 
             $pageToken = $result['nextPageToken'] ?? null;
+
+            if ($pageToken !== null && !is_string($pageToken)) {
+                throw new AppCheckError('Expected API response field "nextPageToken" to be a string.');
+            }
         } while ($pageToken !== null && $pageToken !== '');
 
         return $tokens;
@@ -103,7 +117,7 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
         $this->assertValidAppId($appId);
         $this->assertValidDebugTokenId($debugTokenId);
 
-        return DebugToken::fromArray($this->client->updateDebugToken($appId, $debugTokenId, $displayName));
+        return $this->debugTokenFromArray($this->client->updateDebugToken($appId, $debugTokenId, $displayName));
     }
 
     public function deleteDebugToken(string $appId, string $debugTokenId): void
@@ -144,5 +158,57 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
         $bytes[8] = chr((ord($bytes[8]) & 0x3F) | 0x80);
 
         return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
+    }
+
+    /**
+     * @param array<mixed> $data
+     *
+     * @throws AppCheckError
+     */
+    private function appCheckTokenFromArray(#[SensitiveParameter] array $data): AppCheckToken
+    {
+        $token = $data['token'] ?? null;
+        $ttl = $data['ttl'] ?? null;
+
+        if (!is_string($token) || $token === '' || !is_string($ttl) || $ttl === '') {
+            throw new AppCheckError('The App Check API returned an invalid token payload.');
+        }
+
+        return AppCheckToken::fromArray(['token' => $token, 'ttl' => $ttl]);
+    }
+
+    /**
+     * @param non-empty-string|null $token
+     *
+     * @throws AppCheckError
+     */
+    private function debugTokenFromArray(#[SensitiveParameter] mixed $data, #[SensitiveParameter] ?string $token = null): DebugToken
+    {
+        if (!is_array($data)) {
+            throw new AppCheckError('The App Check API returned an invalid debug token payload.');
+        }
+
+        $name = $data['name'] ?? null;
+        $displayName = $data['displayName'] ?? null;
+        $updateTime = $data['updateTime'] ?? null;
+
+        if (!is_string($name) || $name === '' || !is_string($displayName) || ($updateTime !== null && !is_string($updateTime))) {
+            throw new AppCheckError('The App Check API returned an invalid debug token payload.');
+        }
+
+        try {
+            $normalized = [
+                'name' => $name,
+                'displayName' => $displayName,
+            ];
+
+            if ($updateTime !== null) {
+                $normalized['updateTime'] = $updateTime;
+            }
+
+            return DebugToken::fromArray($normalized, $token);
+        } catch (Throwable $e) {
+            throw new AppCheckError('Unable to parse debug token data: '.$e->getMessage(), previous: $e);
+        }
     }
 }

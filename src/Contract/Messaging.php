@@ -62,6 +62,9 @@ interface Messaging
     public function validate(Message|array $message): array;
 
     /**
+     * Inconclusive checks, such as connection failures, are omitted from all three lists.
+     * Use sendMulticast([], $tokens, validateOnly: true) for the full report.
+     *
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
      * @throws MessagingException
@@ -79,7 +82,7 @@ interface Messaging
      * @param Topic|non-empty-string $topic
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
-     * @return array<string, array<string, string>>
+     * @return array<string, array<string, string>|string>
      */
     public function subscribeToTopic(string|Topic $topic, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
 
@@ -87,7 +90,7 @@ interface Messaging
      * @param iterable<non-empty-string|Topic> $topics
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
-     * @return array<string, array<string, string>>
+     * @return array<string, array<string, string>|string>
      */
     public function subscribeToTopics(iterable $topics, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
 
@@ -95,7 +98,7 @@ interface Messaging
      * @param Topic|non-empty-string $topic
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
-     * @return array<string, array<string, string>>
+     * @return array<string, array<string, string>|string>
      */
     public function unsubscribeFromTopic(string|Topic $topic, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
 
@@ -103,14 +106,14 @@ interface Messaging
      * @param array<non-empty-string|Topic> $topics
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
-     * @return array<string, array<string, string>>
+     * @return array<string, array<string, string>|string>
      */
     public function unsubscribeFromTopics(array $topics, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
 
     /**
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
-     * @return array<string, array<string, string>>
+     * @return array<string, list<string>|string> Removed topics or an error message per token
      */
     public function unsubscribeFromAllTopics(RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
 

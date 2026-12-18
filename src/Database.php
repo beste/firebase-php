@@ -9,9 +9,11 @@ use Kreait\Firebase\Database\ApiClient;
 use Kreait\Firebase\Database\Reference;
 use Kreait\Firebase\Database\RuleSet;
 use Kreait\Firebase\Database\Transaction;
+use Kreait\Firebase\Exception\Database\DatabaseError;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 use Psr\Http\Message\UriInterface;
 
+use function is_array;
 use function ltrim;
 use function sprintf;
 use function trim;
@@ -44,7 +46,11 @@ final readonly class Database implements Contract\Database
 
     public function getReferenceFromUrl(UriInterface|string $uri): Reference
     {
-        $uri = $uri instanceof UriInterface ? $uri : new Uri($uri);
+        try {
+            $uri = $uri instanceof UriInterface ? $uri : new Uri($uri);
+        } catch (\InvalidArgumentException $e) {
+            throw new InvalidArgumentException(message: $e->getMessage(), previous: $e);
+        }
 
         if (($givenHost = $uri->getHost()) !== ($dbHost = $this->uri->getHost())) {
             throw new InvalidArgumentException(sprintf(
@@ -61,6 +67,10 @@ final readonly class Database implements Contract\Database
     {
         $rules = $this->client->get('/.settings/rules');
 
+        if (!is_array($rules)) {
+            throw new DatabaseError('Expected database rules response to be a JSON object.');
+        }
+
         return RuleSet::fromArray($rules);
     }
 
@@ -71,7 +81,7 @@ final readonly class Database implements Contract\Database
 
     public function runTransaction(callable $callable): mixed
     {
-        $transaction = new Transaction($this->client);
+        $transaction = new Transaction($this->client, $this->uri->getHost());
 
         return $callable($transaction);
     }

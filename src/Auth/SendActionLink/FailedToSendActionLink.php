@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Auth\SendActionLink;
 
-use Beste\Json;
-use InvalidArgumentException;
 use Kreait\Firebase\Auth\SendActionLink;
 use Kreait\Firebase\Exception\AuthException;
 use Kreait\Firebase\Exception\RuntimeException;
+use Kreait\Firebase\Http\ErrorResponseParser;
 use Psr\Http\Message\ResponseInterface;
 use SensitiveParameter;
 
@@ -20,13 +19,7 @@ final class FailedToSendActionLink extends RuntimeException implements AuthExcep
 
     public static function withActionAndResponse(#[SensitiveParameter] SendActionLink $action, ResponseInterface $response): self
     {
-        $fallbackMessage = 'Failed to send action link';
-
-        try {
-            $message = Json::decode((string) $response->getBody(), true)['error']['message'] ?? $fallbackMessage;
-        } catch (InvalidArgumentException) {
-            $message = $fallbackMessage;
-        }
+        $message = ErrorResponseParser::extractErrorMessage($response, 'Failed to send action link');
 
         $error = new self($message);
         $error->action = $action;

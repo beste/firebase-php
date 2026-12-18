@@ -9,8 +9,8 @@ use Stringable;
 
 use function implode;
 use function in_array;
-use function mb_strtoupper;
 use function sprintf;
+use function strtoupper;
 
 class TagColor implements Stringable
 {
@@ -51,7 +51,7 @@ class TagColor implements Stringable
      */
     public function __construct(string $value)
     {
-        $value = mb_strtoupper($value);
+        $value = strtoupper($value);
 
         if (!in_array($value, self::VALID_COLORS, true)) {
             throw new InvalidArgumentException(
