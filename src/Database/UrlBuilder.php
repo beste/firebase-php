@@ -8,7 +8,6 @@ use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Util;
 
 use function http_build_query;
-use function in_array;
 use function preg_match;
 use function rtrim;
 use function str_ends_with;
@@ -94,7 +93,7 @@ final readonly class UrlBuilder
 
         $emulatorHost = Util::rtdbEmulatorHost();
 
-        if (!in_array($emulatorHost, ['0', null], true)) {
+        if ($emulatorHost !== null) {
             return [
                 'scheme' => 'http',
                 'host' => $emulatorHost,

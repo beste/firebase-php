@@ -54,7 +54,6 @@ use SensitiveParameter;
 use Throwable;
 
 use function array_filter;
-use function in_array;
 use function sprintf;
 use function trim;
 
@@ -89,6 +88,9 @@ final class Factory
      * @var non-empty-string|null
      */
     private ?string $projectId = null;
+
+    /** @var non-empty-string|null */
+    private ?string $discoveredProjectId = null;
 
     private CacheItemPoolInterface $defaultCache;
 
@@ -152,6 +154,8 @@ final class Factory
 
         $factory = clone $this;
         $factory->serviceAccount = $serviceAccount;
+        $factory->googleAuthTokenCredentials = null;
+        $factory->discoveredProjectId = null;
 
         return $factory;
     }
@@ -163,6 +167,7 @@ final class Factory
     {
         $factory = clone $this;
         $factory->projectId = $projectId;
+        $factory->discoveredProjectId = null;
 
         return $factory;
     }
@@ -366,24 +371,28 @@ final class Factory
             ? $this->createEmulatorHttpClient()
             : $this->createApiClient();
 
-        $signInHandler = new GuzzleHandler($projectId, $httpClient);
-        $authApiClient = new ApiClient(
-            $projectId,
-            $this->tenantId,
-            $httpClient,
-            $signInHandler,
-            $this->clock,
-            new AuthApiExceptionConverter($this->errorResponseParser),
-        );
-        $customTokenGenerator = $this->createCustomTokenGenerator();
-        $idTokenVerifier = $this->createIdTokenVerifier();
-        $sessionCookieVerifier = $this->createSessionCookieVerifier();
+        $credentials = $this->getGoogleAuthTokenCredentials();
+        $verifierCache = $this->verifierCache ?? $this->defaultCache;
+        $idTokenVerifier = IdTokenVerifier::createWithProjectIdAndCache($projectId, $verifierCache);
+
+        if ($this->tenantId !== null) {
+            $idTokenVerifier = $idTokenVerifier->withExpectedTenantId($this->tenantId);
+        }
 
         return new Auth(
-            $authApiClient,
-            $customTokenGenerator,
+            new ApiClient(
+                $projectId,
+                $this->tenantId,
+                $httpClient,
+                new GuzzleHandler($projectId, $httpClient),
+                $this->clock,
+                new AuthApiExceptionConverter($this->errorResponseParser),
+            ),
+            $credentials instanceof SignBlobInterface
+                ? new CustomTokenViaGoogleCredentials($credentials, $this->tenantId)
+                : null,
             $idTokenVerifier,
-            $sessionCookieVerifier,
+            SessionCookieVerifier::createWithProjectIdAndCache($projectId, $verifierCache),
             $this->clock,
             $this->eventDispatcher,
         );
@@ -399,19 +408,17 @@ final class Factory
             $this->databaseAuthVariableOverrideMiddleware,
         ]);
 
-        if (!in_array(Util::rtdbEmulatorHost(), ['0', null], true)) {
-            $http = $this->createEmulatorHttpClient($middlewares);
-        } else {
-            $http = $this->createApiClient(null, $middlewares);
-        }
-        $databaseUrl = $this->getDatabaseUrl();
-        $resourceUrlBuilder = UrlBuilder::create($databaseUrl);
+        $http = Util::rtdbEmulatorHost() !== null
+            ? $this->createEmulatorHttpClient($middlewares)
+            : $this->createApiClient(null, $middlewares);
+
+        $databaseUrl = $this->databaseUrl ?? sprintf('https://%s.firebaseio.com', $this->getProjectIdWithCredentialDiscovery());
 
         return new Database(
             GuzzleUtils::uriFor($databaseUrl),
             new Database\ApiClient(
                 $http,
-                $resourceUrlBuilder,
+                UrlBuilder::create($databaseUrl),
                 new DatabaseApiExceptionConverter($this->errorResponseParser),
             ),
         );
@@ -430,7 +437,7 @@ final class Factory
 
         return new RemoteConfig(
             new RemoteConfig\ApiClient(
-                $this->getProjectIdWithCredentialDiscovery(),
+                $projectId,
                 $http,
                 new RemoteConfigApiExceptionConverter(),
             ),
@@ -506,7 +513,9 @@ final class Factory
             );
         }
 
-        return new Storage($storageClient, $this->getStorageBucketName());
+        $defaultBucket = $this->defaultStorageBucket ?? sprintf('%s.appspot.com', $this->getProjectIdWithCredentialDiscovery());
+
+        return new Storage($storageClient, $defaultBucket);
     }
 
     /**
@@ -600,8 +609,9 @@ final class Factory
      */
     private function getProjectIdWithCredentialDiscovery(): string
     {
-        if ($this->projectId !== null) {
-            return $this->projectId;
+        $projectId = $this->projectId ?? $this->discoveredProjectId;
+        if ($projectId !== null) {
+            return $projectId;
         }
 
         $credentials = $this->getGoogleAuthTokenCredentials();
@@ -611,7 +621,7 @@ final class Factory
 
         $projectId ??= $this->getServiceAccount()?->projectId;
 
-        return $this->projectId = $this->resolveProjectId($projectId);
+        return $this->discoveredProjectId = $this->resolveProjectId($projectId);
     }
 
     /**
@@ -619,11 +629,12 @@ final class Factory
      */
     private function getProjectIdWithoutCredentialDiscovery(): string
     {
-        if ($this->projectId !== null) {
-            return $this->projectId;
+        $projectId = $this->projectId ?? $this->discoveredProjectId;
+        if ($projectId !== null) {
+            return $projectId;
         }
 
-        return $this->projectId = $this->resolveProjectId(
+        return $this->discoveredProjectId = $this->resolveProjectId(
             $this->serviceAccount->projectId ?? Util::getenv('GOOGLE_CLOUD_PROJECT'),
         );
     }
@@ -642,59 +653,6 @@ final class Factory
         }
 
         throw new RuntimeException('Unable to determine the Firebase Project ID');
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    private function getDatabaseUrl(): string
-    {
-        return $this->databaseUrl ??= sprintf('https://%s.firebaseio.com', $this->getProjectIdWithCredentialDiscovery());
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    private function getStorageBucketName(): string
-    {
-        return $this->defaultStorageBucket ??= sprintf('%s.appspot.com', $this->getProjectIdWithCredentialDiscovery());
-    }
-
-    private function createCustomTokenGenerator(): ?CustomTokenViaGoogleCredentials
-    {
-        $credentials = $this->getGoogleAuthTokenCredentials();
-
-        if ($credentials instanceof SignBlobInterface) {
-            return new CustomTokenViaGoogleCredentials($credentials, $this->tenantId);
-        }
-
-        return null;
-    }
-
-    private function createIdTokenVerifier(): IdTokenVerifier
-    {
-        $verifier = IdTokenVerifier::createWithProjectIdAndCache($this->getProjectIdWithCredentialDiscovery(), $this->verifierCache ?? $this->defaultCache);
-
-        if ($this->tenantId === null) {
-            return $verifier;
-        }
-
-        return $verifier->withExpectedTenantId($this->tenantId);
-    }
-
-    private function getMapper(): Mapper
-    {
-        return $this->mapper ??= new Mapper($this->mapperCache);
-    }
-
-    private function getNormalizer(): Normalizer
-    {
-        return $this->normalizer ??= new Normalizer($this->normalizerCache);
-    }
-
-    private function createSessionCookieVerifier(): SessionCookieVerifier
-    {
-        return SessionCookieVerifier::createWithProjectIdAndCache($this->getProjectIdWithCredentialDiscovery(), $this->verifierCache ?? $this->defaultCache);
     }
 
     private function getServiceAccount(): ?ServiceAccount
@@ -721,9 +679,11 @@ final class Factory
         $serviceAccount = $this->getServiceAccount();
 
         if ($serviceAccount instanceof ServiceAccount) {
+            $this->normalizer ??= (new Normalizer($this->normalizerCache))->camelToSnakeCase();
+
             return $this->googleAuthTokenCredentials = new ServiceAccountCredentials(
                 self::API_CLIENT_SCOPES,
-                $this->normalizeServiceAccount($serviceAccount),
+                $this->normalizer->toArray($serviceAccount),
             );
         }
 
@@ -736,19 +696,10 @@ final class Factory
 
     private function mapServiceAccount(mixed $value): ServiceAccount
     {
-        return $this->getMapper()
+        $this->mapper ??= (new Mapper($this->mapperCache))
             ->allowSuperfluousKeys()
-            ->snakeToCamelCase()
-            ->map(ServiceAccount::class, Source::parse($value));
-    }
+            ->snakeToCamelCase();
 
-    /**
-     * @return array<non-empty-string, mixed>
-     */
-    private function normalizeServiceAccount(ServiceAccount $serviceAccount): array
-    {
-        return $this->getNormalizer()
-            ->camelToSnakeCase()
-            ->toArray($serviceAccount);
+        return $this->mapper->map(ServiceAccount::class, Source::parse($value));
     }
 }

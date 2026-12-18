@@ -9,6 +9,11 @@ Please update your remote URL if you have forked or cloned the repository.
 
 ## Unreleased
 
+### Factory
+
+* Changing the service account or project on a factory refreshes derived database and storage defaults.
+  Replacing the service account clears cached credentials.
+
 ### Realtime Database
 
 * Fixed `Reference::getChild()` producing a leading double slash in the URI path when called on the root reference.

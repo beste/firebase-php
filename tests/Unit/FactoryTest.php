@@ -19,6 +19,7 @@ use Kreait\Firebase\Messaging\CloudMessage;
 use Kreait\Firebase\Messaging\Event\MessagesSent;
 use Kreait\Firebase\RemoteConfig\Event\TemplatePublished;
 use Kreait\Firebase\RemoteConfig\Template;
+use Kreait\Firebase\Util;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\RequestInterface;
@@ -231,6 +232,82 @@ final class FactoryTest extends TestCase
                 $this->fail('Expected InvalidArgumentException for project ID: '.$invalidProjectId);
             } catch (InvalidArgumentException $e) {
                 $this->assertStringContainsString($invalidProjectId, $e->getMessage());
+            }
+        }
+    }
+
+    public function testChangingProjectsDoesNotReuseDerivedDefaults(): void
+    {
+        $factory = (new Factory())->withServiceAccount(self::$serviceAccount);
+        $this->assertSame('demo-project.firebaseio.com', $factory->createDatabase()->getReference()->getUri()->getHost());
+        $this->assertSame('demo-project.appspot.com', $factory->createStorage()->getBucket()->name());
+
+        $other = $factory->withProjectId('demo-other');
+        $this->assertSame('demo-other.firebaseio.com', $other->createDatabase()->getReference()->getUri()->getHost());
+        $this->assertSame('demo-other.appspot.com', $other->createStorage()->getBucket()->name());
+
+        $account = [...self::$serviceAccount, 'project_id' => 'demo-new'];
+        $replacement = $factory->withServiceAccount($account);
+        $this->assertSame('demo-other.firebaseio.com', $other->withServiceAccount($account)->createDatabase()->getReference()->getUri()->getHost());
+        $this->assertSame('demo-new.firebaseio.com', $replacement->createDatabase()->getReference()->getUri()->getHost());
+    }
+
+    public function testReplacingServiceAccountChangesTokenIssuerWithExplicitProject(): void
+    {
+        $factory = (new Factory())->withProjectId('demo-project')->withServiceAccount(self::$serviceAccount);
+        $first = $factory->createAuth()->createCustomToken('user');
+        $this->assertSame(self::$serviceAccount['client_email'], $first->claims()->get('iss'));
+
+        $email = 'second@demo-project.iam.gserviceaccount.com';
+        $other = $factory->withServiceAccount([...self::$serviceAccount, 'client_email' => $email]);
+        $this->assertSame($email, $other->createAuth()->createCustomToken('user')->claims()->get('iss'));
+    }
+
+    public function testZeroEmulatorHostKeepsAuthInEmulatorModeAndRtdbInProduction(): void
+    {
+        $previousAuth = Util::getenv('FIREBASE_AUTH_EMULATOR_HOST');
+        $previousRtdb = Util::getenv('FIREBASE_DATABASE_EMULATOR_HOST');
+
+        /** @var list<RequestInterface> $capturedRequests */
+        $capturedRequests = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(200, [], '{"users":[{"localId":"uid-1","createdAt":"1700000000000"}]}'),
+        ]));
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$capturedRequests): RequestInterface {
+            $capturedRequests[] = $request;
+
+            return $request;
+        }));
+
+        try {
+            Util::putenv('FIREBASE_AUTH_EMULATOR_HOST', '0');
+            Util::putenv('FIREBASE_DATABASE_EMULATOR_HOST', '0');
+
+            $this->assertSame('0', Util::authEmulatorHost());
+            $this->assertNull(Util::rtdbEmulatorHost());
+
+            $factory = (new Factory())
+                ->withServiceAccount(self::$serviceAccount)
+                ->withHttpClientOptions(HttpClientOptions::default()->withGuzzleHandler($stack));
+
+            $factory->createAuth()->getUser('uid-1');
+
+            $this->assertCount(1, $capturedRequests);
+            $this->assertSame('http', $capturedRequests[0]->getUri()->getScheme());
+            $this->assertSame('0', $capturedRequests[0]->getUri()->getHost());
+
+            $this->assertSame('https://demo-project.firebaseio.com/', (string) $factory->createDatabase()->getReference());
+        } finally {
+            if ($previousAuth !== null) {
+                Util::putenv('FIREBASE_AUTH_EMULATOR_HOST', $previousAuth);
+            } else {
+                Util::rmenv('FIREBASE_AUTH_EMULATOR_HOST');
+            }
+
+            if ($previousRtdb !== null) {
+                Util::putenv('FIREBASE_DATABASE_EMULATOR_HOST', $previousRtdb);
+            } else {
+                Util::rmenv('FIREBASE_DATABASE_EMULATOR_HOST');
             }
         }
     }

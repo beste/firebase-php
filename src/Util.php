@@ -65,6 +65,8 @@ final class Util
      */
     public static function authEmulatorHost(): ?string
     {
+        // Keep in sync with Kreait\Firebase\JWT\Util::authEmulatorHost(), which treats any
+        // non-empty trimmed value (including '0') as emulator mode and skips signature verification.
         return self::getenv('FIREBASE_AUTH_EMULATOR_HOST');
     }
 
@@ -73,7 +75,9 @@ final class Util
      */
     public static function rtdbEmulatorHost(): ?string
     {
-        return self::getenv('FIREBASE_DATABASE_EMULATOR_HOST');
+        $host = self::getenv('FIREBASE_DATABASE_EMULATOR_HOST');
+
+        return $host !== '0' ? $host : null;
     }
 
     /**
