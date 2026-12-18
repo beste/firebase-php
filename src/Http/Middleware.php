@@ -19,7 +19,7 @@ use function str_ends_with;
 final class Middleware
 {
     /**
-     * Ensures that the ".json" suffix is added to URIs and that the content type is set correctly.
+     * Ensures that the ".json" suffix is added to URIs.
      *
      * @return callable(callable): Closure
      */
@@ -30,8 +30,7 @@ final class Middleware
             $path = '/'.ltrim($uri->getPath(), '/');
 
             if (!str_ends_with($path, '.json')) {
-                $uri = $uri->withPath($path.'.json');
-                $request = $request->withUri($uri);
+                $request = $request->withUri($uri->withPath($path.'.json'));
             }
 
             return $handler($request, $options);
@@ -47,12 +46,9 @@ final class Middleware
     {
         return static fn(callable $handler): Closure => static function (RequestInterface $request, ?array $options = null) use ($handler, $override) {
             $uri = $request->getUri();
+            $query = Query::build(array_merge(Query::parse($uri->getQuery()), ['auth_variable_override' => Json::encode($override)]));
 
-            $uri = $uri->withQuery(Query::build(
-                array_merge(Query::parse($uri->getQuery()), ['auth_variable_override' => Json::encode($override)]),
-            ));
-
-            return $handler($request->withUri($uri), $options);
+            return $handler($request->withUri($uri->withQuery($query)), $options);
         };
     }
 }

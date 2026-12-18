@@ -9,6 +9,7 @@ use GuzzleHttp\RequestOptions;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 use Psr\Http\Message\RequestInterface;
 
+use function array_merge;
 use function is_callable;
 
 final readonly class HttpClientOptions
@@ -87,7 +88,7 @@ final readonly class HttpClientOptions
     }
 
     /**
-     * @param float $value the amount of seconds to wait while reading a streamed body
+     * The amount of seconds to wait for a full request (connect + transfer + read) to complete.
      *
      * @see RequestOptions::TIMEOUT
      */
@@ -136,13 +137,7 @@ final readonly class HttpClientOptions
      */
     public function withGuzzleConfigOptions(array $options): self
     {
-        $config = $this->guzzleConfig;
-
-        foreach ($options as $name => $option) {
-            $config[$name] = $option;
-        }
-
-        return new self($config, $this->guzzleMiddlewares);
+        return new self(array_merge($this->guzzleConfig, $options), $this->guzzleMiddlewares);
     }
 
     /**

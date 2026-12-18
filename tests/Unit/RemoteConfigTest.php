@@ -11,7 +11,6 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use Kreait\Firebase\Exception\RemoteConfig\VersionNotFound;
 use Kreait\Firebase\Exception\RemoteConfigApiExceptionConverter;
-use Kreait\Firebase\Http\ErrorResponseParser;
 use Kreait\Firebase\RemoteConfig;
 use Kreait\Firebase\RemoteConfig\ApiClient;
 use Kreait\Firebase\RemoteConfig\Event\TemplatePublished;
@@ -50,7 +49,7 @@ final class RemoteConfigTest extends TestCase
         ])]);
 
         $remoteConfig = new RemoteConfig(
-            new ApiClient('project-id', $client, new RemoteConfigApiExceptionConverter(new ErrorResponseParser())),
+            new ApiClient('project-id', $client, new RemoteConfigApiExceptionConverter()),
             $dispatcher,
         );
 
@@ -93,7 +92,7 @@ final class RemoteConfigTest extends TestCase
         ]))]);
 
         $remoteConfig = new RemoteConfig(
-            new ApiClient('project-id', $client, new RemoteConfigApiExceptionConverter(new ErrorResponseParser())),
+            new ApiClient('project-id', $client, new RemoteConfigApiExceptionConverter()),
         );
 
         $template = $remoteConfig->get();

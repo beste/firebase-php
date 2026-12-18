@@ -14,7 +14,6 @@ use Kreait\Firebase\Exception\AppCheck\ApiConnectionFailed;
 use Kreait\Firebase\Exception\AppCheck\AppCheckError;
 use Kreait\Firebase\Exception\AppCheck\PermissionDenied;
 use Kreait\Firebase\Exception\AppCheckApiExceptionConverter;
-use Kreait\Firebase\Http\ErrorResponseParser;
 use Kreait\Firebase\Tests\CreatesRequestExceptions;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -34,7 +33,7 @@ final class AppCheckApiExceptionConverterTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->converter = new AppCheckApiExceptionConverter(new ErrorResponseParser());
+        $this->converter = new AppCheckApiExceptionConverter();
     }
 
     #[AllowMockObjectsWithoutExpectations]

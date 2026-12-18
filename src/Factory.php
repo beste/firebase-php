@@ -342,7 +342,7 @@ final class Factory
             true,
         );
 
-        $apiClient = new AppCheck\ApiClient($http, new AppCheckApiExceptionConverter($this->errorResponseParser));
+        $apiClient = new AppCheck\ApiClient($http, new AppCheckApiExceptionConverter());
 
         return new AppCheck(
             $apiClient,
@@ -432,7 +432,7 @@ final class Factory
             new RemoteConfig\ApiClient(
                 $this->getProjectIdWithCredentialDiscovery(),
                 $http,
-                new RemoteConfigApiExceptionConverter($this->errorResponseParser),
+                new RemoteConfigApiExceptionConverter(),
             ),
             $this->eventDispatcher,
         );
