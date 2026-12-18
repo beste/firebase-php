@@ -22,10 +22,19 @@ use Kreait\Firebase\Http\ErrorResponseParser;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Client\NetworkExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
+use SensitiveParameter;
 use Throwable;
 
+use function ctype_digit;
+use function filter_var;
 use function is_array;
 use function is_numeric;
+use function ltrim;
+use function str_contains;
+use function strtolower;
+use function trim;
+
+use const FILTER_VALIDATE_INT;
 
 /**
  * @internal
@@ -42,7 +51,7 @@ final readonly class MessagingApiExceptionConverter
         $this->clock = $clock ?? SystemClock::create();
     }
 
-    public function convertException(Throwable $exception): MessagingException
+    public function convertException(#[SensitiveParameter] Throwable $exception): MessagingException
     {
         if ($exception instanceof RequestException) {
             return $this->convertGuzzleRequestException($exception);
@@ -58,7 +67,7 @@ final readonly class MessagingApiExceptionConverter
         return new MessagingError(message: $exception->getMessage(), previous: $exception);
     }
 
-    public function convertResponse(ResponseInterface $response, ?Throwable $previous = null): MessagingException
+    public function convertResponse(#[SensitiveParameter] ResponseInterface $response, #[SensitiveParameter] ?Throwable $previous = null): MessagingException
     {
         $code = $response->getStatusCode();
 
@@ -66,86 +75,45 @@ final readonly class MessagingApiExceptionConverter
             throw new InvalidArgumentException('Cannot convert a non-failed response to an exception');
         }
 
-        $errors = $this->responseParser->getErrorsFromResponse($response);
-        $message = $this->responseParser->getErrorReasonFromResponse($response);
+        ['reason' => $message, 'data' => $errors] = $this->responseParser->parseResponse($response);
 
-        switch ($code) {
-            case StatusCode::STATUS_BAD_REQUEST:
-                $convertedError = new InvalidMessage($message, previous: $previous);
+        if ($code === StatusCode::STATUS_BAD_GATEWAY && !str_contains(strtolower($response->getHeaderLine('Content-Type')), 'json')) {
+            // Adding 30 seconds as a fallback retry after because the HTML response suggests it
+            // See https://github.com/beste/firebase-php/issues/988
+            $retryAfter = $this->getRetryAfter($response) ?? $this->clock->now()->add(new DateInterval('PT30S'));
 
-                break;
-
-            case StatusCode::STATUS_UNAUTHORIZED:
-                $convertedError = new AuthenticationError($message, previous: $previous);
-
-                break;
-
-            case StatusCode::STATUS_FORBIDDEN:
-                $convertedError = $this->isSenderIdMismatch($errors, $message)
-                    ? new SenderIdMismatch($message, previous: $previous)
-                    : new AuthenticationError($message, previous: $previous);
-
-                break;
-
-            case StatusCode::STATUS_NOT_FOUND:
-                $convertedError = new NotFound($message, previous: $previous);
-
-                break;
-
-            case StatusCode::STATUS_TOO_MANY_REQUESTS:
-                $convertedError = new QuotaExceeded($message, previous: $previous);
-                $retryAfter = $this->getRetryAfter($response);
-
-                if ($retryAfter instanceof DateTimeImmutable) {
-                    $convertedError = $convertedError->withRetryAfter($retryAfter);
-                }
-
-                break;
-
-            case StatusCode::STATUS_INTERNAL_SERVER_ERROR:
-                $convertedError = new ServerError($message, previous: $previous);
-
-                break;
-
-            case StatusCode::STATUS_BAD_GATEWAY:
-                $contentType = mb_strtolower($response->getHeaderLine('Content-Type'));
-                $retryAfter = $this->getRetryAfter($response);
-
-                if (!str_contains($contentType, 'json')) {
-                    // Adding 30 seconds as a fallback retry after because the HTML Response suggests it
-                    // See https://github.com/beste/firebase-php/issues/988
-                    $retryAfter ??= ($this->clock->now()->add(new DateInterval('PT30S')));
-                    $message = 'The server encountered a temporary error and could not complete your request.';
-                }
-
-                $convertedError = new ServerUnavailable($message, previous: $previous);
-
-                if ($retryAfter instanceof DateTimeImmutable) {
-                    $convertedError = $convertedError->withRetryAfter($retryAfter);
-                }
-
-                break;
-
-            case StatusCode::STATUS_SERVICE_UNAVAILABLE:
-                $convertedError = new ServerUnavailable($message, previous: $previous);
-                $retryAfter = $this->getRetryAfter($response);
-
-                if ($retryAfter instanceof DateTimeImmutable) {
-                    $convertedError = $convertedError->withRetryAfter($retryAfter);
-                }
-
-                break;
-
-            default:
-                $convertedError = new MessagingError($message, $code, $previous);
-
-                break;
+            return (new ServerUnavailable('The server encountered a temporary error and could not complete your request.', previous: $previous))
+                ->withErrors($errors)
+                ->withRetryAfter($retryAfter);
         }
 
-        return $convertedError->withErrors($errors);
+        $convertedError = match ($code) {
+            StatusCode::STATUS_BAD_REQUEST => new InvalidMessage($message, previous: $previous),
+            StatusCode::STATUS_UNAUTHORIZED => new AuthenticationError($message, previous: $previous),
+            StatusCode::STATUS_FORBIDDEN => $this->isSenderIdMismatch($errors, $message)
+                ? new SenderIdMismatch($message, previous: $previous)
+                : new AuthenticationError($message, previous: $previous),
+            StatusCode::STATUS_NOT_FOUND => new NotFound($message, previous: $previous),
+            StatusCode::STATUS_TOO_MANY_REQUESTS => new QuotaExceeded($message, previous: $previous),
+            StatusCode::STATUS_INTERNAL_SERVER_ERROR => new ServerError($message, previous: $previous),
+            StatusCode::STATUS_BAD_GATEWAY, StatusCode::STATUS_SERVICE_UNAVAILABLE => new ServerUnavailable($message, previous: $previous),
+            default => new MessagingError($message, $code, $previous),
+        };
+
+        $convertedError = $convertedError->withErrors($errors);
+
+        if ($convertedError instanceof QuotaExceeded || $convertedError instanceof ServerUnavailable) {
+            $retryAfter = $this->getRetryAfter($response);
+
+            if ($retryAfter instanceof DateTimeImmutable) {
+                $convertedError = $convertedError->withRetryAfter($retryAfter);
+            }
+        }
+
+        return $convertedError;
     }
 
-    private function convertGuzzleRequestException(RequestException $e): MessagingException
+    private function convertGuzzleRequestException(#[SensitiveParameter] RequestException $e): MessagingException
     {
         $response = method_exists($e, 'getResponse') ? $e->getResponse() : null;
 
@@ -173,28 +141,39 @@ final readonly class MessagingApiExceptionConverter
             }
         }
 
-        return mb_strtolower($message) === 'senderid mismatch';
+        return strtolower($message) === 'senderid mismatch';
     }
 
     private function getRetryAfter(ResponseInterface $response): ?DateTimeImmutable
     {
-        $retryAfter = $response->getHeaderLine('Retry-After');
+        $retryAfter = trim($response->getHeaderLine('Retry-After'));
 
         if ($retryAfter === '') {
             return null;
         }
 
         if (is_numeric($retryAfter)) {
-            return $this->clock->now()->modify("+{$retryAfter} seconds");
+            if (!ctype_digit($retryAfter)) {
+                return null;
+            }
+
+            $normalized = ltrim($retryAfter, '0');
+            $seconds = filter_var($normalized === '' ? '0' : $normalized, FILTER_VALIDATE_INT);
+
+            if ($seconds === false) {
+                return null;
+            }
+
+            try {
+                return $this->clock->now()->add(new DateInterval("PT{$seconds}S"));
+            } catch (Throwable) {
+                return null;
+            }
         }
 
         try {
             return new DateTimeImmutable($retryAfter);
         } catch (Throwable) {
-            // We can't afford to throw exceptions in an exception handler :)
-            // Here, if the Retry-After header doesn't have a numeric value
-            // or a date that can be handled by DateTimeImmutable, we just
-            // throw it away, sorry not sorry ¯\_(ツ)_/¯
             return null;
         }
     }

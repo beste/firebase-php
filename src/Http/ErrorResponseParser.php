@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Http;
 
-use Beste\Json;
+use Kreait\Firebase\Util;
 use Psr\Http\Message\ResponseInterface;
+use SensitiveParameter;
 use UnexpectedValueException;
 
+use function is_array;
 use function is_string;
 
 /**
@@ -15,36 +17,48 @@ use function is_string;
  */
 final class ErrorResponseParser
 {
-    public function getErrorReasonFromResponse(ResponseInterface $response): string
+    /**
+     * @return array{reason: string, data: array<mixed>}
+     */
+    public function parseResponse(#[SensitiveParameter] ResponseInterface $response): array
     {
         $responseBody = (string) $response->getBody();
 
         try {
-            $data = Json::decode($responseBody, true);
+            $data = Util::decodeJson($responseBody, true);
         } catch (UnexpectedValueException) {
-            return $responseBody;
+            return ['reason' => $responseBody, 'data' => []];
         }
 
-        if (is_string($data['error']['message'] ?? null)) {
-            return $data['error']['message'];
+        if (!is_array($data)) {
+            return ['reason' => $responseBody, 'data' => []];
         }
 
-        if (is_string($data['error'] ?? null)) {
-            return $data['error'];
-        }
+        $error = $data['error'] ?? null;
+        $reason = match (true) {
+            is_array($error) && is_string($error['message'] ?? null) => $error['message'],
+            is_string($error) => $error,
+            default => $responseBody,
+        };
 
-        return $responseBody;
+        return ['reason' => $reason, 'data' => $data];
     }
 
-    /**
-     * @return array<mixed>
-     */
-    public function getErrorsFromResponse(ResponseInterface $response): array
+    public static function extractErrorMessage(#[SensitiveParameter] ResponseInterface $response, string $fallbackMessage): string
     {
         try {
-            return Json::decode((string) $response->getBody(), true);
+            $decoded = Util::decodeJson((string) $response->getBody(), true);
         } catch (UnexpectedValueException) {
-            return [];
+            return $fallbackMessage;
         }
+
+        if (!is_array($decoded)) {
+            return $fallbackMessage;
+        }
+
+        $error = $decoded['error'] ?? null;
+        $message = is_array($error) ? ($error['message'] ?? null) : null;
+
+        return is_string($message) && $message !== '' ? $message : $fallbackMessage;
     }
 }

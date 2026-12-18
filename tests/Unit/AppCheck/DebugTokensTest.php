@@ -24,7 +24,6 @@ use Kreait\Firebase\Exception\AppCheck\AppCheckError;
 use Kreait\Firebase\Exception\AppCheck\PermissionDenied;
 use Kreait\Firebase\Exception\AppCheckApiExceptionConverter;
 use Kreait\Firebase\Exception\InvalidArgumentException;
-use Kreait\Firebase\Http\ErrorResponseParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
@@ -65,7 +64,7 @@ final class DebugTokensTest extends TestCase
             'base_uri' => 'https://firebaseappcheck.googleapis.com/v1/projects/project-id/',
         ]);
 
-        $apiClient = new ApiClient($client, new AppCheckApiExceptionConverter(new ErrorResponseParser()));
+        $apiClient = new ApiClient($client, new AppCheckApiExceptionConverter());
 
         $this->appCheck = new AppCheck(
             $apiClient,
