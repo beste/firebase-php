@@ -15,7 +15,7 @@ use function is_string;
  * @phpstan-type RemoteConfigParameterShape array{
  *     description?: string|null,
  *     defaultValue?: RemoteConfigParameterValueShape|null,
- *     conditionalValues?: array<non-empty-string, RemoteConfigParameterValueShape>|null,
+ *     conditionalValues?: array<int|non-empty-string, RemoteConfigParameterValueShape>|null,
  *     valueType?: non-empty-string|null
  * }
  */
@@ -56,19 +56,12 @@ readonly class Parameter implements JsonSerializable
      */
     private static function mapDefaultValue(array|string|bool|null $defaultValue): ?ParameterValue
     {
-        if ($defaultValue === null) {
-            return null;
-        }
-
-        if (is_string($defaultValue)) {
-            return ParameterValue::withValue($defaultValue);
-        }
-
-        if (is_bool($defaultValue)) {
-            return ParameterValue::inAppDefault();
-        }
-
-        return ParameterValue::fromArray($defaultValue);
+        return match (true) {
+            $defaultValue === null => null,
+            is_string($defaultValue) => ParameterValue::withValue($defaultValue),
+            is_bool($defaultValue) => ParameterValue::inAppDefault(),
+            default => ParameterValue::fromArray($defaultValue),
+        };
     }
 
     /**

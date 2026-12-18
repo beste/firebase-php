@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kreait\Firebase;
 
 use Beste\Json;
+use Kreait\Firebase\Exception\RemoteConfig\RemoteConfigError;
 use Kreait\Firebase\Exception\RemoteConfig\VersionNotFound;
 use Kreait\Firebase\RemoteConfig\ApiClient;
 use Kreait\Firebase\RemoteConfig\Event\TemplatePublished;
@@ -15,12 +16,26 @@ use Kreait\Firebase\RemoteConfig\Version;
 use Kreait\Firebase\RemoteConfig\VersionNumber;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseInterface;
+use SensitiveParameter;
+use stdClass;
+use Throwable;
 use Traversable;
+use UnexpectedValueException;
+
+use function array_is_list;
+use function assert;
+use function get_object_vars;
+use function implode;
+use function is_array;
+use function is_int;
+use function is_string;
+use function property_exists;
 
 /**
  * @internal
  *
  * @phpstan-import-type RemoteConfigTemplateShape from Template
+ * @phpstan-import-type RemoteConfigVersionShape from Version
  */
 final readonly class RemoteConfig implements Contract\RemoteConfig
 {
@@ -39,22 +54,17 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
         return $this->buildTemplateFromResponse($this->client->getTemplate($versionNumber));
     }
 
-    public function validate(Template|array $template): void
+    public function validate(#[SensitiveParameter] Template|array $template): void
     {
-        $this->client->validateTemplate($this->ensureTemplate($template));
+        $this->client->validateTemplate(Template::forRequest($template));
     }
 
-    public function publish(Template|array $template): string
+    public function publish(#[SensitiveParameter] Template|array $template): string
     {
-        $template = $this->ensureTemplate($template);
-
-        $response = $this->client->publishTemplate($template);
+        $response = $this->client->publishTemplate(Template::forRequest($template));
         $publishedTemplate = $this->buildTemplateFromResponse($response);
-        $etag = $response->getHeaderLine('ETag');
-
-        if ($etag === '') {
-            $etag = '*';
-        }
+        $etag = $publishedTemplate->etag();
+        assert($etag !== '');
 
         $this->eventDispatcher?->dispatch(new TemplatePublished($publishedTemplate, $etag));
 
@@ -93,28 +103,34 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
 
         do {
             $response = $this->client->listVersions($query, $pageToken);
-            $result = Json::decode((string) $response->getBody(), true);
+            $page = $this->decodeVersionsResponse($response);
 
-            foreach ((array) ($result['versions'] ?? []) as $versionData) {
+            foreach ($page['versions'] as $versionObject) {
+                if (!($versionObject instanceof stdClass)) {
+                    throw new RemoteConfigError('Expected Remote Config version entry to be a JSON object.');
+                }
+
+                $this->assertValidVersionObject($versionObject);
+
                 ++$count;
 
-                yield Version::fromArray($versionData);
+                try {
+                    /** @var RemoteConfigVersionShape $versionData */
+                    $versionData = Util::objectToArray($versionObject);
+                    $version = Version::fromArray($versionData);
+                } catch (Throwable) {
+                    throw new RemoteConfigError('Unable to parse Remote Config version data.');
+                }
+
+                yield $version;
 
                 if ($count === $limit) {
                     return;
                 }
             }
 
-            $pageToken = $result['nextPageToken'] ?? null;
-        } while ($pageToken !== null);
-    }
-
-    /**
-     * @param Template|RemoteConfigTemplateShape $value
-     */
-    private function ensureTemplate(Template|array $value): Template
-    {
-        return $value instanceof Template ? $value : Template::fromArray($value);
+            $pageToken = $page['nextPageToken'];
+        } while ($pageToken !== null && $pageToken !== '');
     }
 
     /**
@@ -122,28 +138,242 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
      */
     private function ensureVersionNumber(Version|VersionNumber|int|string $value): VersionNumber
     {
-        if ($value instanceof VersionNumber) {
-            return $value;
-        }
-
-        if ($value instanceof Version) {
-            return $value->versionNumber();
-        }
-
-        return VersionNumber::fromValue($value);
+        return match (true) {
+            $value instanceof VersionNumber => $value,
+            $value instanceof Version => $value->versionNumber(),
+            default => VersionNumber::fromValue($value),
+        };
     }
 
-    private function buildTemplateFromResponse(ResponseInterface $response): Template
+    private function buildTemplateFromResponse(#[SensitiveParameter] ResponseInterface $response): Template
     {
         $etag = $response->getHeaderLine('ETag');
-
-        if ($etag === '') {
-            $etag = '*';
-        }
+        $decoded = $this->decodeObject((string) $response->getBody());
+        $this->assertValidTemplateObject($decoded);
 
         /** @var RemoteConfigTemplateShape $data */
-        $data = Json::decode((string) $response->getBody(), true);
+        $data = Util::objectToArray($decoded);
 
-        return Template::fromArray($data, $etag);
+        try {
+            return Template::fromArray($data, $etag !== '' ? $etag : '*');
+        } catch (Throwable) {
+            throw new RemoteConfigError('Unable to parse the Remote Config template.');
+        }
+    }
+
+    /**
+     * @throws RemoteConfigError
+     */
+    private function assertValidTemplateObject(#[SensitiveParameter] stdClass $decoded): void
+    {
+        if (isset($decoded->conditions)) {
+            if (!is_array($decoded->conditions) || !array_is_list($decoded->conditions)) {
+                throw new RemoteConfigError('Expected API response field "conditions" to be a list.');
+            }
+
+            foreach ($decoded->conditions as $condition) {
+                if (!($condition instanceof stdClass)) {
+                    throw new RemoteConfigError('Expected each Remote Config condition to be a JSON object.');
+                }
+
+                $this->assertValidConditionObject($condition);
+            }
+        }
+
+        if (isset($decoded->parameters)) {
+            if (!($decoded->parameters instanceof stdClass)) {
+                throw new RemoteConfigError('Expected API response field "parameters" to be a JSON object.');
+            }
+
+            $this->assertValidParametersMap($decoded->parameters);
+        }
+
+        if (isset($decoded->parameterGroups)) {
+            if (!($decoded->parameterGroups instanceof stdClass)) {
+                throw new RemoteConfigError('Expected API response field "parameterGroups" to be a JSON object.');
+            }
+
+            foreach (get_object_vars($decoded->parameterGroups) as $group) {
+                if (!($group instanceof stdClass)) {
+                    throw new RemoteConfigError('Expected each Remote Config parameter group to be a JSON object.');
+                }
+
+                if (isset($group->parameters)) {
+                    if (!($group->parameters instanceof stdClass)) {
+                        throw new RemoteConfigError('Expected grouped "parameters" to be a JSON object.');
+                    }
+
+                    $this->assertValidParametersMap($group->parameters);
+                }
+            }
+        }
+
+        if (isset($decoded->version)) {
+            if (!($decoded->version instanceof stdClass)) {
+                throw new RemoteConfigError('Expected API response field "version" to be a JSON object.');
+            }
+
+            $this->assertValidVersionObject($decoded->version);
+        }
+    }
+
+    /**
+     * @throws RemoteConfigError
+     */
+    private function assertValidConditionObject(#[SensitiveParameter] stdClass $condition): void
+    {
+        $errors = [];
+
+        if (!$this->isNonEmptyString($condition->name ?? null)) {
+            $errors[] = 'name must be a non-empty string';
+        }
+
+        if (!$this->isNonEmptyString($condition->expression ?? null)) {
+            $errors[] = 'expression must be a non-empty string';
+        }
+
+        if (isset($condition->tagColor) && !is_string($condition->tagColor)) {
+            $errors[] = 'tagColor must be a string';
+        }
+
+        if ($errors !== []) {
+            throw new RemoteConfigError('Invalid Remote Config condition data: '.implode('; ', $errors).'.');
+        }
+    }
+
+    /**
+     * @throws RemoteConfigError
+     */
+    private function assertValidVersionObject(#[SensitiveParameter] stdClass $version): void
+    {
+        $errors = [];
+
+        if (!$this->isVersionNumberValue($version->versionNumber ?? null)) {
+            $errors[] = 'versionNumber must be a non-empty string or non-negative integer';
+        }
+
+        $updateTime = $version->updateTime ?? null;
+        if (!$this->isNonEmptyString($updateTime) && !is_int($updateTime)) {
+            $errors[] = 'updateTime must be a non-empty string or integer';
+        }
+
+        if (!$this->isNonEmptyString($version->updateOrigin ?? null)) {
+            $errors[] = 'updateOrigin must be a non-empty string';
+        }
+
+        if (!$this->isNonEmptyString($version->updateType ?? null)) {
+            $errors[] = 'updateType must be a non-empty string';
+        }
+
+        $updateUser = $version->updateUser ?? null;
+        if (!($updateUser instanceof stdClass) && $updateUser !== []) {
+            $errors[] = 'updateUser must be a JSON object';
+        }
+
+        if (isset($version->description) && !is_string($version->description)) {
+            $errors[] = 'description must be a string';
+        }
+
+        if (property_exists($version, 'rollbackSource') && !$this->isVersionNumberValue($version->rollbackSource)) {
+            $errors[] = 'rollbackSource must be a non-empty string or non-negative integer';
+        }
+
+        if ($updateUser instanceof stdClass) {
+            foreach (['name', 'email', 'imageUrl'] as $field) {
+                if (isset($updateUser->{$field}) && !is_string($updateUser->{$field})) {
+                    $errors[] = "updateUser.{$field} must be a string";
+                }
+            }
+        }
+
+        if ($errors !== []) {
+            throw new RemoteConfigError('Invalid Remote Config version data: '.implode('; ', $errors).'.');
+        }
+    }
+
+    /**
+     * @throws RemoteConfigError
+     */
+    private function assertValidParametersMap(#[SensitiveParameter] stdClass $parameters): void
+    {
+        foreach (get_object_vars($parameters) as $parameter) {
+            if (!($parameter instanceof stdClass)) {
+                throw new RemoteConfigError('Expected each Remote Config parameter to be a JSON object.');
+            }
+
+            if (isset($parameter->defaultValue) && !($parameter->defaultValue instanceof stdClass)) {
+                throw new RemoteConfigError('Expected parameter "defaultValue" to be a JSON object.');
+            }
+
+            if (isset($parameter->conditionalValues)) {
+                if (!($parameter->conditionalValues instanceof stdClass)) {
+                    throw new RemoteConfigError('Expected parameter "conditionalValues" to be a JSON object.');
+                }
+
+                foreach (get_object_vars($parameter->conditionalValues) as $conditionalValue) {
+                    if (!($conditionalValue instanceof stdClass)) {
+                        throw new RemoteConfigError('Expected each conditional value to be a JSON object.');
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * @throws RemoteConfigError
+     *
+     * @return array{versions: list<mixed>, nextPageToken: ?string}
+     */
+    private function decodeVersionsResponse(#[SensitiveParameter] ResponseInterface $response): array
+    {
+        $decoded = $this->decodeObject((string) $response->getBody());
+        $versions = [];
+
+        if (property_exists($decoded, 'versions')) {
+            if (!is_array($decoded->versions) || !array_is_list($decoded->versions)) {
+                throw new RemoteConfigError('Expected API response field "versions" to be a list.');
+            }
+
+            $versions = $decoded->versions;
+        }
+
+        $pageToken = $decoded->nextPageToken ?? null;
+
+        if ($pageToken !== null && !is_string($pageToken)) {
+            throw new RemoteConfigError('Expected API response field "nextPageToken" to be a string.');
+        }
+
+        return [
+            'versions' => $versions,
+            'nextPageToken' => $pageToken,
+        ];
+    }
+
+    /**
+     * @throws RemoteConfigError
+     */
+    private function decodeObject(#[SensitiveParameter] string $body): stdClass
+    {
+        try {
+            $decoded = Json::decode($body, false);
+        } catch (UnexpectedValueException $e) {
+            throw new RemoteConfigError('Unable to parse the response data: '.$e->getMessage());
+        }
+
+        if (!($decoded instanceof stdClass)) {
+            throw new RemoteConfigError('Unable to parse the response data: expected a JSON object');
+        }
+
+        return $decoded;
+    }
+
+    private function isNonEmptyString(mixed $value): bool
+    {
+        return is_string($value) && $value !== '';
+    }
+
+    private function isVersionNumberValue(mixed $value): bool
+    {
+        return $this->isNonEmptyString($value) || (is_int($value) && $value >= 0);
     }
 }

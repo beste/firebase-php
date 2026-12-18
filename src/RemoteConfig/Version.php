@@ -6,6 +6,7 @@ namespace Kreait\Firebase\RemoteConfig;
 
 use DateTimeImmutable;
 use Kreait\Firebase\Util\DT;
+use SensitiveParameter;
 
 use function array_key_exists;
 
@@ -40,7 +41,7 @@ final readonly class Version
      *
      * @param RemoteConfigVersionShape $data
      */
-    public static function fromArray(array $data): self
+    public static function fromArray(#[SensitiveParameter] array $data): self
     {
         $versionNumber = VersionNumber::fromValue($data['versionNumber']);
         $user = User::fromArray($data['updateUser']);

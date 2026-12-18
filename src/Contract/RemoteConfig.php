@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Contract;
 
+use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\RemoteConfig\ValidationFailed;
 use Kreait\Firebase\Exception\RemoteConfig\VersionNotFound;
 use Kreait\Firebase\Exception\RemoteConfigException;
@@ -36,14 +37,22 @@ interface RemoteConfig
      *
      * @param Template|RemoteConfigTemplateShape $template
      *
-     * @throws ValidationFailed if the validation failed
+     * @throws InvalidArgumentException if the SDK cannot import the array
+     * @throws ValidationFailed if the template fails validation
      * @throws RemoteConfigException
      */
     public function validate(Template|array $template): void;
 
     /**
+     * Publishing an array uses a wildcard ETag. Pass the template returned by get()
+     * or use Template::fromArray($data, $etag) to detect concurrent changes. If the
+     * server response omits an ETag header, Template::etag() falls back to '*'; check
+     * $template->etag() !== '*' before publishing when concurrency protection is required.
+     *
      * @param Template|RemoteConfigTemplateShape $template
      *
+     * @throws InvalidArgumentException if the SDK cannot import the array
+     * @throws ValidationFailed if the template fails validation
      * @throws RemoteConfigException
      *
      * @return non-empty-string The etag value of the published template that can be compared to in later calls

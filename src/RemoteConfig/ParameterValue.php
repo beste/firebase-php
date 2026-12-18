@@ -64,27 +64,14 @@ final readonly class ParameterValue implements JsonSerializable
      */
     public static function fromArray(array $data): self
     {
-        if (array_key_exists('value', $data)) {
-            return self::withValue($data['value']);
-        }
-
-        if (array_key_exists('useInAppDefault', $data)) {
-            return self::inAppDefault();
-        }
-
-        if (array_key_exists('personalizationValue', $data)) {
-            return self::withPersonalizationValue(PersonalizationValue::fromArray($data['personalizationValue']));
-        }
-
-        if (array_key_exists('rolloutValue', $data)) {
-            return self::withRolloutValue(RolloutValue::fromArray($data['rolloutValue']));
-        }
-
-        if (array_key_exists('experimentValue', $data)) {
-            return self::withExperimentValue(ExperimentValue::fromArray($data['experimentValue']));
-        }
-
-        return new self();
+        return match (true) {
+            array_key_exists('value', $data) => self::withValue($data['value']),
+            array_key_exists('useInAppDefault', $data) => self::inAppDefault(),
+            array_key_exists('personalizationValue', $data) => self::withPersonalizationValue(PersonalizationValue::fromArray($data['personalizationValue'])),
+            array_key_exists('rolloutValue', $data) => self::withRolloutValue(RolloutValue::fromArray($data['rolloutValue'])),
+            array_key_exists('experimentValue', $data) => self::withExperimentValue(ExperimentValue::fromArray($data['experimentValue'])),
+            default => new self(),
+        };
     }
 
     /**
@@ -92,27 +79,14 @@ final readonly class ParameterValue implements JsonSerializable
      */
     public function toArray(): array
     {
-        if ($this->value !== null) {
-            return ['value' => $this->value];
-        }
-
-        if ($this->useInAppDefault !== null) {
-            return ['useInAppDefault' => $this->useInAppDefault];
-        }
-
-        if ($this->personalizationValue instanceof PersonalizationValue) {
-            return ['personalizationValue' => $this->personalizationValue->toArray()];
-        }
-
-        if ($this->rolloutValue instanceof RolloutValue) {
-            return ['rolloutValue' => $this->rolloutValue->toArray()];
-        }
-
-        if ($this->experimentValue instanceof ExperimentValue) {
-            return ['experimentValue' => $this->experimentValue->toArray()];
-        }
-
-        return [];
+        return match (true) {
+            $this->value !== null => ['value' => $this->value],
+            $this->useInAppDefault !== null => ['useInAppDefault' => $this->useInAppDefault],
+            $this->personalizationValue instanceof PersonalizationValue => ['personalizationValue' => $this->personalizationValue->toArray()],
+            $this->rolloutValue instanceof RolloutValue => ['rolloutValue' => $this->rolloutValue->toArray()],
+            $this->experimentValue instanceof ExperimentValue => ['experimentValue' => $this->experimentValue->toArray()],
+            default => [],
+        };
     }
 
     /**

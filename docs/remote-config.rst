@@ -176,36 +176,66 @@ You can remove elements from a Remote Config template with the following methods
 Validation
 **********
 
-Usually, the SDK will protect you from creating an invalid Remote Config template in the first
-place. If you want to be sure, you can validate the template with a call to the Firebase API:
+Use ``validate()`` to check a template without publishing it. You can serialize a draft before
+adding all its conditions. When you validate or publish a ``Template``, the SDK rejects missing
+conditions with ``ValidationFailed`` before sending a request.
 
 .. code-block:: php
 
-    use Kreait\Firebase\Exception\RemoteConfig\ValidationFailed;
+    use Kreait\Firebase\Exception\InvalidArgumentException;
+    use Kreait\Firebase\Exception\RemoteConfigException;
 
     try {
         $remoteConfig->validate($template);
-    } catch (ValidationFailed $e) {
+    } catch (InvalidArgumentException|RemoteConfigException $e) {
         echo $e->getMessage();
     }
 
 .. note::
-    The ``ValidationFailed`` exception extends ``Kreait\Firebase\Exception\RemoteConfigException``,
-    so you can safely use the more generic exception type as well.
+    ``Kreait\Firebase\Exception\RemoteConfig\ValidationFailed`` implements ``RemoteConfigException``.
+    ``Template::fromArray()`` throws ``InvalidArgumentException`` for unknown conditions on top-level
+    parameters while still allowing drafts whose grouped parameters refer to conditions added later.
+    When you pass an array directly to ``validate()`` or ``publish()``, a missing condition on a
+    top-level parameter raises ``InvalidArgumentException`` during import; a grouped parameter raises
+    ``ValidationFailed``.
 
 *************************
 Publish the Remote Config
 *************************
 
+Edit the template returned by ``get()`` to keep its ETag. When Firebase includes an ``ETag`` header
+in the response, publishing that template sends ``If-Match: <etag>`` so concurrent updates fail with
+``VersionMismatch``. If the response omits an ``ETag`` header, ``$template->etag()`` falls back to
+``'*'``, which sends ``If-Match: *``. Check for a non-wildcard ETag before publishing when you need
+strict concurrency protection.
+
 .. code-block:: php
 
+    use Kreait\Firebase\Exception\InvalidArgumentException;
     use Kreait\Firebase\Exception\RemoteConfigException;
+
+    if ($template->etag() === '*') {
+        throw new \RuntimeException('Missing ETag; refusing to overwrite concurrent changes.');
+    }
 
     try {
         $remoteConfig->publish($template);
-    } catch (RemoteConfigException $e) {
+    } catch (InvalidArgumentException|RemoteConfigException $e) {
         echo $e->getMessage();
     }
+
+.. warning::
+    Publishing a plain array or a new template uses ``If-Match: *`` and can overwrite concurrent
+    changes. If you edit an array, keep the ETag from the version you started with.
+
+.. code-block:: php
+
+    use Kreait\Firebase\RemoteConfig\Template;
+
+    $current = $remoteConfig->get();
+    $data = $current->jsonSerialize();
+    // Edit $data here.
+    $remoteConfig->publish(Template::fromArray($data, $current->etag()));
 
 *********************
 Remote Config history

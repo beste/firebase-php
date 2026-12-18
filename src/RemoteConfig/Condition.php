@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kreait\Firebase\RemoteConfig;
 
 use JsonSerializable;
+use SensitiveParameter;
 
 /**
  * @phpstan-type RemoteConfigConditionShape array{
@@ -29,7 +30,7 @@ class Condition implements JsonSerializable
     /**
      * @param RemoteConfigConditionShape $data
      */
-    public static function fromArray(array $data): self
+    public static function fromArray(#[SensitiveParameter] array $data): self
     {
         return new self(
             $data['name'],
