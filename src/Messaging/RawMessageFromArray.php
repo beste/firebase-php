@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Messaging;
 
-use Beste\Json;
+use Kreait\Firebase\Util;
 
 final readonly class RawMessageFromArray implements Message
 {
@@ -20,6 +20,6 @@ final readonly class RawMessageFromArray implements Message
      */
     public function jsonSerialize(): array
     {
-        return Json::decode(Json::encode($this->data), true);
+        return Util::decodeJson(Util::encodeJson($this->data));
     }
 }
