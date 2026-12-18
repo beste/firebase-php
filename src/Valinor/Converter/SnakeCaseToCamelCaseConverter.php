@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Valinor\Converter;
 
-use Traversable;
+use function lcfirst;
+use function str_replace;
+use function ucwords;
 
 /**
  * @internal
@@ -21,18 +23,12 @@ final class SnakeCaseToCamelCaseConverter
      */
     public function __invoke(iterable $values, callable $next): object
     {
-        if ($values instanceof Traversable) {
-            $values = iterator_to_array($values);
+        $converted = [];
+
+        foreach ($values as $key => $value) {
+            $converted[lcfirst(str_replace('_', '', ucwords((string) $key, '_')))] = $value;
         }
 
-        $camelCaseConverted = array_combine(
-            array_map(
-                fn(int|string $key): string => lcfirst(str_replace('_', '', ucwords((string) $key, '_'))),
-                array_keys($values),
-            ),
-            $values,
-        );
-
-        return $next($camelCaseConverted);
+        return $next($converted);
     }
 }
