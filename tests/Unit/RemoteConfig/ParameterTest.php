@@ -36,4 +36,25 @@ final class ParameterTest extends TestCase
 
         $this->assertSame('description', $parameter->description());
     }
+
+    public function testParameterValueRoundTripsInAppDefaultAndRolloutValue(): void
+    {
+        $inAppDefault = ParameterValue::fromArray(['useInAppDefault' => true]);
+        $this->assertSame(['useInAppDefault' => true], $inAppDefault->toArray());
+
+        $rollout = ParameterValue::fromArray([
+            'rolloutValue' => [
+                'rolloutId' => 'rollout-1',
+                'value' => 'enabled',
+                'percent' => 50,
+            ],
+        ]);
+        $this->assertSame([
+            'rolloutValue' => [
+                'rolloutId' => 'rollout-1',
+                'value' => 'enabled',
+                'percent' => 50,
+            ],
+        ], $rollout->toArray());
+    }
 }

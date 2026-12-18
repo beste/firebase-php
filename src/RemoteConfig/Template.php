@@ -6,12 +6,14 @@ namespace Kreait\Firebase\RemoteConfig;
 
 use JsonSerializable;
 use Kreait\Firebase\Exception\InvalidArgumentException;
+use Kreait\Firebase\Exception\RemoteConfig\ValidationFailed;
+use SensitiveParameter;
 
 use function array_filter;
+use function array_flip;
 use function array_map;
 use function array_unique;
 use function array_values;
-use function in_array;
 use function sprintf;
 
 /**
@@ -21,10 +23,10 @@ use function sprintf;
  * @phpstan-import-type RemoteConfigVersionShape from Version
  *
  * @phpstan-type RemoteConfigTemplateShape array{
- *     conditions?: list<RemoteConfigConditionShape>,
- *     parameters?: array<non-empty-string, RemoteConfigParameterShape>,
+ *     conditions?: list<RemoteConfigConditionShape>|null,
+ *     parameters?: array<int|non-empty-string, RemoteConfigParameterShape>|null,
  *     version?: RemoteConfigVersionShape,
- *     parameterGroups?: array<non-empty-string, RemoteConfigParameterGroupShape>
+ *     parameterGroups?: array<int|non-empty-string, RemoteConfigParameterGroupShape>|null
  * }
  *
  * @see https://firebase.google.com/docs/reference/remote-config/rest/v1/RemoteConfig
@@ -34,12 +36,12 @@ class Template implements JsonSerializable
     private string $etag = '*';
 
     /**
-     * @var array<non-empty-string, Parameter>
+     * @var array<int|non-empty-string, Parameter>
      */
     private array $parameters = [];
 
     /**
-     * @var array<non-empty-string, ParameterGroup>
+     * @var array<int|non-empty-string, ParameterGroup>
      */
     private array $parameterGroups = [];
 
@@ -62,35 +64,61 @@ class Template implements JsonSerializable
     /**
      * @param RemoteConfigTemplateShape $data
      */
-    public static function fromArray(array $data, ?string $etag = null): self
+    public static function fromArray(#[SensitiveParameter] array $data, ?string $etag = null): self
     {
-        $template = new self();
-        $template->etag = $etag ?? '*';
+        return self::parse($data, $etag);
+    }
 
-        foreach (($data['conditions'] ?? []) as $conditionData) {
-            $template = $template->withCondition(self::buildCondition($conditionData['name'], $conditionData));
-        }
+    /**
+     * @internal
+     * @param self|RemoteConfigTemplateShape $value
+     */
+    public static function forRequest(#[SensitiveParameter] self|array $value): self
+    {
+        // Array imports already reject invalid top-level parameters with InvalidArgumentException.
+        $template = $value instanceof self ? $value : self::parse($value);
 
-        foreach (($data['parameters'] ?? []) as $name => $parameterData) {
-            $template = $template->withParameter(self::buildParameter($name, $parameterData));
-        }
+        try {
+            if ($value instanceof self) {
+                $template->checkParameterConditions();
+            }
 
-        foreach (($data['parameterGroups'] ?? []) as $name => $parameterGroupData) {
-            $template = $template->withParameterGroup(self::buildParameterGroup($name, $parameterGroupData));
-        }
-
-        $versionData = $data['version'] ?? null;
-
-        if ($versionData !== null) {
-            $template->version = Version::fromArray($versionData);
+            $template->checkGroupConditions();
+        } catch (InvalidArgumentException $e) {
+            throw new ValidationFailed($e->getMessage(), previous: $e);
         }
 
         return $template;
     }
 
-    /**
-     * @internal
-     */
+    /** @param RemoteConfigTemplateShape $data */
+    private static function parse(#[SensitiveParameter] array $data, ?string $etag = null): self
+    {
+        $template = new self();
+        $template->etag = $etag ?? '*';
+
+        foreach ($data['conditions'] ?? [] as $conditionData) {
+            $template->conditions[] = Condition::fromArray($conditionData);
+        }
+
+        foreach ($data['parameters'] ?? [] as $name => $parameterData) {
+            $name = (string) $name;
+            $template->parameters[$name] = self::buildParameter($name, $parameterData);
+        }
+        $template->checkParameterConditions();
+
+        foreach ($data['parameterGroups'] ?? [] as $name => $parameterGroupData) {
+            $name = (string) $name;
+            $template->parameterGroups[$name] = self::buildParameterGroup($name, $parameterGroupData);
+        }
+
+        if (isset($data['version'])) {
+            $template->version = Version::fromArray($data['version']);
+        }
+
+        return $template;
+    }
+
     public function etag(): string
     {
         return $this->etag;
@@ -105,7 +133,7 @@ class Template implements JsonSerializable
     }
 
     /**
-     * @return array<non-empty-string, Parameter>
+     * @return array<int|non-empty-string, Parameter>
      */
     public function parameters(): array
     {
@@ -113,7 +141,7 @@ class Template implements JsonSerializable
     }
 
     /**
-     * @return ParameterGroup[]
+     * @return array<int|non-empty-string, ParameterGroup>
      */
     public function parameterGroups(): array
     {
@@ -125,7 +153,7 @@ class Template implements JsonSerializable
         return $this->version;
     }
 
-    public function withParameter(Parameter $parameter): self
+    public function withParameter(#[SensitiveParameter] Parameter $parameter): self
     {
         $this->assertThatAllConditionalValuesAreValid($parameter);
 
@@ -140,16 +168,13 @@ class Template implements JsonSerializable
      */
     public function withRemovedParameter(string $name): self
     {
-        $parameters = $this->parameters;
-        unset($parameters[$name]);
-
         $template = clone $this;
-        $template->parameters = $parameters;
+        unset($template->parameters[$name]);
 
         return $template;
     }
 
-    public function withParameterGroup(ParameterGroup $parameterGroup): self
+    public function withParameterGroup(#[SensitiveParameter] ParameterGroup $parameterGroup): self
     {
         $template = clone $this;
         $template->parameterGroups[$parameterGroup->name()] = $parameterGroup;
@@ -159,11 +184,8 @@ class Template implements JsonSerializable
 
     public function withRemovedParameterGroup(string $name): self
     {
-        $groups = $this->parameterGroups;
-        unset($groups[$name]);
-
         $template = clone $this;
-        $template->parameterGroups = $groups;
+        unset($template->parameterGroups[$name]);
 
         return $template;
     }
@@ -202,8 +224,8 @@ class Template implements JsonSerializable
     /**
      * @return array{
      *      conditions: list<RemoteConfigConditionShape>|null,
-     *      parameters: array<non-empty-string, RemoteConfigParameterShape>|null,
-     *      parameterGroups: array<non-empty-string, RemoteConfigParameterGroupShape>|null
+     *      parameters: array<int|non-empty-string, RemoteConfigParameterShape>|null,
+     *      parameterGroups: array<int|non-empty-string, RemoteConfigParameterGroupShape>|null
      *  }
      */
     public function jsonSerialize(): array
@@ -221,36 +243,18 @@ class Template implements JsonSerializable
 
     /**
      * @param non-empty-string $name
-     * @param RemoteConfigConditionShape $data
-     */
-    private static function buildCondition(string $name, array $data): Condition
-    {
-        $condition = Condition::named($name)->withExpression($data['expression']);
-
-        $tagColor = $data['tagColor'] ?? null;
-        if ($tagColor !== null) {
-            return $condition->withTagColor(new TagColor($tagColor));
-        }
-
-        return $condition;
-    }
-
-    /**
-     * @param non-empty-string $name
      * @param RemoteConfigParameterShape $data
      */
     private static function buildParameter(string $name, array $data): Parameter
     {
         $valueType = ParameterValueType::tryFrom($data['valueType'] ?? '') ?? ParameterValueType::UNSPECIFIED;
 
-        $parameter = Parameter::named($name)
+        $parameter = Parameter::named($name, $data['defaultValue'] ?? null, $valueType)
             ->withDescription($data['description'] ?? '')
-            ->withDefaultValue($data['defaultValue'] ?? null)
-            ->withValueType($valueType)
         ;
 
         foreach (($data['conditionalValues'] ?? []) as $key => $conditionalValueData) {
-            $parameter = $parameter->withConditionalValue(new ConditionalValue($key, ParameterValue::fromArray($conditionalValueData)));
+            $parameter = $parameter->withConditionalValue(new ConditionalValue((string) $key, ParameterValue::fromArray($conditionalValueData)));
         }
 
         return $parameter;
@@ -262,26 +266,61 @@ class Template implements JsonSerializable
      */
     private static function buildParameterGroup(string $name, array $parameterGroupData): ParameterGroup
     {
-        $group = ParameterGroup::named($name)
-            ->withDescription($parameterGroupData['description'] ?? '')
-        ;
-
-        foreach (($parameterGroupData['parameters'] ?? []) as $parameterName => $parameterData) {
-            $group = $group->withParameter(self::buildParameter($parameterName, $parameterData));
+        $parameters = [];
+        foreach ($parameterGroupData['parameters'] ?? [] as $parameterName => $parameterData) {
+            $parameterName = (string) $parameterName;
+            $parameters[$parameterName] = self::buildParameter($parameterName, $parameterData);
         }
 
-        return $group;
+        return ParameterGroup::fromParameters($name, $parameterGroupData['description'] ?? '', $parameters);
     }
 
-    private function assertThatAllConditionalValuesAreValid(Parameter $parameter): void
+    private function checkParameterConditions(): void
     {
-        $conditionNames = array_map(static fn(Condition $c): string => $c->name(), $this->conditions);
+        if ($this->parameters === []) {
+            return;
+        }
 
-        foreach ($parameter->conditionalValues() as $conditionalValue) {
-            if (!in_array($conditionalValue->conditionName(), $conditionNames, true)) {
-                $message = 'The conditional value of the parameter named "%s" refers to a condition "%s" which does not exist.';
+        $conditionNameSet = array_flip($this->conditionNames());
+        foreach ($this->parameters as $parameter) {
+            $this->assertThatAllConditionalValuesAreValid($parameter, $conditionNameSet);
+        }
+    }
 
-                throw new InvalidArgumentException(sprintf($message, $parameter->name(), $conditionalValue->conditionName()));
+    private function checkGroupConditions(): void
+    {
+        if ($this->parameterGroups === []) {
+            return;
+        }
+
+        $conditionNameSet = array_flip($this->conditionNames());
+        foreach ($this->parameterGroups as $group) {
+            foreach ($group->parameters() as $parameter) {
+                $this->assertThatAllConditionalValuesAreValid($parameter, $conditionNameSet);
+            }
+        }
+    }
+
+    /**
+     * @param array<non-empty-string, int>|null $conditionNameSet
+     */
+    private function assertThatAllConditionalValuesAreValid(#[SensitiveParameter] Parameter $parameter, #[SensitiveParameter] ?array $conditionNameSet = null): void
+    {
+        $conditionalValues = $parameter->conditionalValues();
+
+        if ($conditionalValues === []) {
+            return;
+        }
+
+        $conditionNameSet ??= array_flip($this->conditionNames());
+
+        foreach ($conditionalValues as $conditionalValue) {
+            if (!isset($conditionNameSet[$conditionalValue->conditionName()])) {
+                throw new InvalidArgumentException(sprintf(
+                    'The conditional value of the parameter named "%s" refers to a condition "%s" which does not exist.',
+                    $parameter->name(),
+                    $conditionalValue->conditionName(),
+                ));
             }
         }
     }

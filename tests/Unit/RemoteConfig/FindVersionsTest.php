@@ -52,4 +52,53 @@ final class FindVersionsTest extends TestCase
         $this->assertSame(5, $fromArray->pageSize());
         $this->assertSame(20, $fromArray->limit());
     }
+
+    public function testArrayBoundariesAndAliasPrecedence(): void
+    {
+        $empty = FindVersions::fromArray([]);
+        $this->assertNull($empty->pageSize());
+        $this->assertNull($empty->limit());
+
+        $minimums = FindVersions::fromArray([
+            'pageSize' => 1,
+            'limit' => 1,
+        ]);
+
+        $this->assertSame(1, $minimums->pageSize());
+        $this->assertSame(1, $minimums->limit());
+
+        $precedence = FindVersions::fromArray([
+            'startingAt' => '2026-01-01T00:00:00Z',
+            'startTime' => '2026-01-02T00:00:00Z',
+            'since' => '2026-01-03T00:00:00Z',
+            'endingAt' => '2026-02-01T00:00:00Z',
+            'endTime' => '2026-02-02T00:00:00Z',
+            'until' => '2026-02-03T00:00:00Z',
+            'lastVersionBeing' => 10,
+            'endVersionNumber' => 11,
+            'up_to_version' => 12,
+            'pageSize' => 5,
+            'page_size' => 6,
+        ]);
+
+        $this->assertEquals(new DateTimeImmutable('2026-01-01T00:00:00Z'), $precedence->since());
+        $this->assertEquals(new DateTimeImmutable('2026-02-01T00:00:00Z'), $precedence->until());
+        $this->assertSame('10', (string) $precedence->lastVersionNumber());
+        $this->assertSame(5, $precedence->pageSize());
+
+        $secondary = FindVersions::fromArray([
+            'startTime' => '2026-01-02T00:00:00Z',
+            'since' => '2026-01-03T00:00:00Z',
+            'endTime' => '2026-02-02T00:00:00Z',
+            'until' => '2026-02-03T00:00:00Z',
+            'endVersionNumber' => 11,
+            'up_to_version' => 12,
+            'page_size' => 6,
+        ]);
+
+        $this->assertEquals(new DateTimeImmutable('2026-01-02T00:00:00Z'), $secondary->since());
+        $this->assertEquals(new DateTimeImmutable('2026-02-02T00:00:00Z'), $secondary->until());
+        $this->assertSame('11', (string) $secondary->lastVersionNumber());
+        $this->assertSame(6, $secondary->pageSize());
+    }
 }

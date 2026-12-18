@@ -23,6 +23,12 @@ Please update your remote URL if you have forked or cloned the repository.
 
 * Fixed `Reference::getChild()` producing a leading double slash in the URI path when called on the root reference.
 
+### Remote Config
+
+* `validate()` and `publish()` reject missing conditions in grouped parameters before sending a request.
+  Draft templates with grouped parameters remain serializable and reloadable via `Template::fromArray()`.
+* `Template::etag()` is part of the public API.
+
 ## 8.8.0 - 2026-12-07
 
 ### Security improvements
