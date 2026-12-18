@@ -67,6 +67,10 @@ final readonly class Source implements IteratorAggregate
             throw new InvalidArgumentException("Unable to get filesize of `$pathName`");
         }
 
+        if ($fileSize < 1) {
+            throw new InvalidArgumentException("The file `$pathName` is empty");
+        }
+
         $content = $file->fread($fileSize);
 
         if ($content === false) {

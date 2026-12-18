@@ -52,6 +52,7 @@ final class DTTest extends TestCase
     public static function validFixedValues(): Iterator
     {
         yield 'seconds' => ['1234567890.000000', 1_234_567_890];
+        yield 'microtime_fixed' => ['1700000000.500000', '0.50000000 1700000000'];
         yield 'milliseconds_1' => ['1234567890.000000', 1_234_567_890_000];
         yield 'milliseconds_2' => ['1234567890.123000', 1_234_567_890_123];
         yield 'date_string' => ['345254400.000000', '10.12.1980'];
