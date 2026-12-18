@@ -50,7 +50,7 @@ final class AppCheckTokenOptionsTest extends TestCase
         yield 'null' => [null];
         yield 'min-boundary' => [1800];
         yield 'mid-range' => [30240];
-        yield 'max-boundary' => [60480];
+        yield 'max-boundary' => [604800];
     }
 
     /**
