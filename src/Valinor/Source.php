@@ -4,33 +4,37 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Valinor;
 
-use CuyZ\Valinor\Mapper\Source\Source as BaseSource;
-use IteratorAggregate;
 use Kreait\Firebase\Exception\InvalidArgumentException;
+use Kreait\Firebase\Util;
+use SensitiveParameter;
 use SplFileObject;
 use Throwable;
-use Traversable;
+use UnexpectedValueException;
+
+use function is_array;
+use function is_int;
+use function is_iterable;
+use function iterator_to_array;
+use function str_starts_with;
 
 /**
  * @internal
- *
- * @implements IteratorAggregate<mixed>
  */
-final readonly class Source implements IteratorAggregate
+final class Source
 {
-    private function __construct(
-        /** @var iterable<mixed> */
-        private iterable $delegate,
-    ) {
-    }
-
     /**
      * @param iterable<mixed>|string $value
+     *
+     * @return array<mixed>
      */
-    public static function parse(iterable|string $value): self
+    public static function parse(#[SensitiveParameter] iterable|string $value): array
     {
+        if (is_array($value)) {
+            return $value;
+        }
+
         if (is_iterable($value)) {
-            return new self(BaseSource::iterable($value));
+            return iterator_to_array($value);
         }
 
         if (str_starts_with($value, '{') || str_starts_with($value, '[')) {
@@ -40,16 +44,10 @@ final readonly class Source implements IteratorAggregate
         return self::file($value);
     }
 
-    private static function json(string $value): self
-    {
-        try {
-            return new self(BaseSource::json($value));
-        } catch (Throwable $e) {
-            throw new InvalidArgumentException(message: $e->getMessage(), previous: $e);
-        }
-    }
-
-    public static function file(string $value): self
+    /**
+     * @return array<mixed>
+     */
+    public static function file(string $value): array
     {
         try {
             $file = new SplFileObject($value);
@@ -80,8 +78,21 @@ final readonly class Source implements IteratorAggregate
         return self::json($content);
     }
 
-    public function getIterator(): Traversable
+    /**
+     * @return array<mixed>
+     */
+    private static function json(#[SensitiveParameter] string $value): array
     {
-        yield from $this->delegate;
+        try {
+            $decoded = Util::decodeJson($value, true);
+        } catch (UnexpectedValueException $e) {
+            throw new InvalidArgumentException("Invalid JSON source: {$e->getMessage()}");
+        }
+
+        if (!is_array($decoded)) {
+            throw new InvalidArgumentException('Invalid JSON source: expected a JSON object or array');
+        }
+
+        return $decoded;
     }
 }

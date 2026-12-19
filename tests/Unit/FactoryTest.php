@@ -7,6 +7,7 @@ namespace Kreait\Firebase\Tests\Unit;
 use Beste\Cache\InMemoryCache;
 use Beste\Clock\FrozenClock;
 use Closure;
+use CuyZ\Valinor\Cache\FileSystemCache;
 use DateTimeImmutable;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -27,10 +28,13 @@ use RuntimeException;
 
 use function count;
 use function file_exists;
+use function glob;
 use function openssl_pkey_export;
 use function openssl_pkey_new;
+use function print_r;
 use function sys_get_temp_dir;
 use function tempnam;
+use function uniqid;
 use function unlink;
 
 use const OPENSSL_KEYTYPE_RSA;
@@ -310,6 +314,165 @@ final class FactoryTest extends TestCase
             } else {
                 Util::rmenv('FIREBASE_DATABASE_EMULATOR_HOST');
             }
+        }
+    }
+
+    public function testInvalidServiceAccountThrowsInvalidArgumentException(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Could not map type');
+
+        (new Factory())->withServiceAccount(['type' => 'service_account']);
+    }
+
+    public function testInvalidServiceAccountDoesNotLeakCredentialsInException(): void
+    {
+        $marker = 'SECRET-PRIVATE-KEY-MARKER';
+        $account = self::$serviceAccount;
+        unset($account['project_id']);
+        $account['private_key'] = $marker;
+
+        try {
+            (new Factory())->withServiceAccount($account);
+            $this->fail('Expected InvalidArgumentException to be thrown');
+        } catch (InvalidArgumentException $e) {
+            $this->assertNull($e->getPrevious());
+            $this->assertStringNotContainsString($marker, $e->getMessage());
+        }
+
+        try {
+            (new Factory())->withServiceAccount([...self::$serviceAccount, 'private_key' => [$marker]]);
+            $this->fail('Expected InvalidArgumentException to be thrown');
+        } catch (InvalidArgumentException $e) {
+            $this->assertNull($e->getPrevious());
+            $this->assertStringNotContainsString($marker, $e->getMessage());
+        }
+    }
+
+    public function testMapperCacheFailureDoesNotLeakCredentialsInExceptionTrace(): void
+    {
+        $marker = 'SECRET-PRIVATE-KEY-MARKER';
+        $account = [...self::$serviceAccount, 'private_key' => $marker];
+        $cachePath = tempnam(sys_get_temp_dir(), 'fb-valinor-cache-file-');
+        $this->assertIsString($cachePath);
+
+        try {
+            (new Factory())
+                ->withMapperCache(new FileSystemCache($cachePath))
+                ->withServiceAccount($account);
+            $this->fail('Expected RuntimeException to be thrown');
+        } catch (RuntimeException $e) {
+            $this->assertNull($e->getPrevious());
+            $this->assertStringNotContainsString($marker, $e->getMessage());
+            $this->assertStringNotContainsString($marker, print_r($e->getTrace(), true));
+        } finally {
+            unlink($cachePath);
+        }
+    }
+
+    public function testNormalizerCacheFailureDoesNotLeakCredentialsInExceptionTrace(): void
+    {
+        $marker = 'SECRET-PRIVATE-KEY-MARKER';
+        $account = [...self::$serviceAccount, 'private_key' => $marker];
+        $cachePath = tempnam(sys_get_temp_dir(), 'fb-valinor-normalizer-cache-file-');
+        $this->assertIsString($cachePath);
+
+        try {
+            (new Factory())
+                ->withNormalizerCache(new FileSystemCache($cachePath))
+                ->withServiceAccount($account)
+                ->createApiClient();
+            $this->fail('Expected RuntimeException to be thrown');
+        } catch (RuntimeException $e) {
+            $this->assertNull($e->getPrevious());
+            $this->assertStringNotContainsString($marker, $e->getMessage());
+            $this->assertStringNotContainsString($marker, print_r($e->getTrace(), true));
+        } finally {
+            unlink($cachePath);
+        }
+    }
+
+    public function testServiceAccountSupportsCollidingKeysWithLastValueWinning(): void
+    {
+        $snakeFirst = [
+            ...self::$serviceAccount,
+            'projectId' => 'camel-wins',
+            'extra_foo' => 'one',
+            'extraFoo' => 'two',
+        ];
+        $camelFirst = [
+            'projectId' => 'camel-loses',
+            ...self::$serviceAccount,
+            'extraFoo' => 'one',
+            'extra_foo' => 'two',
+        ];
+
+        $this->assertSame(
+            'camel-wins.firebaseio.com',
+            (new Factory())->withServiceAccount($snakeFirst)->createDatabase()->getReference()->getUri()->getHost(),
+        );
+        $this->assertSame(
+            self::$serviceAccount['project_id'].'.firebaseio.com',
+            (new Factory())->withServiceAccount($camelFirst)->createDatabase()->getReference()->getUri()->getHost(),
+        );
+    }
+
+    public function testServiceAccountIgnoresHyphenatedMetadataKeys(): void
+    {
+        /** @var list<RequestInterface> $capturedRequests */
+        $capturedRequests = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(200, [], '{"access_token":"tok","expires_in":3600}'),
+            new Response(200, [], '"ok"'),
+        ]));
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$capturedRequests): RequestInterface {
+            $capturedRequests[] = $request;
+
+            return $request;
+        }));
+
+        $client = (new Factory())
+            ->withServiceAccount([...self::$serviceAccount, 'quota-project-id' => 'other-project'])
+            ->withHttpClientOptions(HttpClientOptions::default()->withGuzzleHandler($stack))
+            ->createApiClient();
+
+        $this->assertSame('"ok"', (string) $client->get('https://example.test/ping')->getBody());
+        $this->assertCount(2, $capturedRequests);
+        $this->assertFalse($capturedRequests[1]->hasHeader('X-Goog-User-Project'));
+    }
+
+    public function testMapperAndNormalizerCachesAreUsed(): void
+    {
+        $suffix = uniqid('', true);
+        $mapperCacheDir = sys_get_temp_dir().'/fb-valinor-mapper-cache-'.$suffix;
+        $normalizerCacheDir = sys_get_temp_dir().'/fb-valinor-normalizer-cache-'.$suffix;
+        $mapperCache = new FileSystemCache($mapperCacheDir);
+        $normalizerCache = new FileSystemCache($normalizerCacheDir);
+
+        try {
+            $mock = new MockHandler([
+                new Response(200, [], '{"access_token":"tok","expires_in":3600}'),
+                new Response(200, [], '"ok"'),
+            ]);
+
+            $client = (new Factory())
+                ->withMapperCache($mapperCache)
+                ->withNormalizerCache($normalizerCache)
+                ->withServiceAccount(self::$serviceAccount)
+                ->withHttpClientOptions(HttpClientOptions::default()->withGuzzleHandler($mock))
+                ->createApiClient();
+
+            $this->assertSame('"ok"', (string) $client->get('https://example.test/ping')->getBody());
+
+            $mapperFiles = glob($mapperCacheDir.'/*');
+            $normalizerFiles = glob($normalizerCacheDir.'/*');
+            $this->assertIsArray($mapperFiles);
+            $this->assertNotSame([], $mapperFiles);
+            $this->assertIsArray($normalizerFiles);
+            $this->assertNotSame([], $normalizerFiles);
+        } finally {
+            $mapperCache->clear();
+            $normalizerCache->clear();
         }
     }
 }

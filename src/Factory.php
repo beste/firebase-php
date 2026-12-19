@@ -7,6 +7,10 @@ namespace Kreait\Firebase;
 use Beste\Cache\InMemoryCache;
 use Beste\Clock\SystemClock;
 use Beste\Clock\WrappingClock;
+use CuyZ\Valinor\Mapper\MappingError;
+use CuyZ\Valinor\MapperBuilder;
+use CuyZ\Valinor\Normalizer\Format;
+use CuyZ\Valinor\NormalizerBuilder;
 use Firebase\JWT\CachedKeySet;
 use Google\Auth\ApplicationDefaultCredentials;
 use Google\Auth\Credentials\ServiceAccountCredentials;
@@ -42,8 +46,6 @@ use Kreait\Firebase\JWT\IdTokenVerifier;
 use Kreait\Firebase\JWT\SessionCookieVerifier;
 use Kreait\Firebase\Messaging\AppInstanceApiClient;
 use Kreait\Firebase\Messaging\RequestFactory;
-use Kreait\Firebase\Valinor\Mapper;
-use Kreait\Firebase\Valinor\Normalizer;
 use Kreait\Firebase\Valinor\Source;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Clock\ClockInterface;
@@ -54,8 +56,16 @@ use SensitiveParameter;
 use Throwable;
 
 use function array_filter;
+use function assert;
+use function implode;
+use function is_array;
+use function lcfirst;
 use function sprintf;
+use function str_replace;
 use function trim;
+use function ucwords;
+
+use const PHP_EOL;
 
 final class Factory
 {
@@ -128,10 +138,6 @@ final class Factory
     private mixed $mapperCache = null;
 
     private mixed $normalizerCache = null;
-
-    private ?Mapper $mapper = null;
-
-    private ?Normalizer $normalizer = null;
 
     public function __construct()
     {
@@ -280,7 +286,6 @@ final class Factory
     {
         $factory = clone $this;
         $factory->mapperCache = $cache;
-        $factory->mapper = null;
 
         return $factory;
     }
@@ -289,7 +294,6 @@ final class Factory
     {
         $factory = clone $this;
         $factory->normalizerCache = $cache;
-        $factory->normalizer = null;
 
         return $factory;
     }
@@ -679,11 +683,23 @@ final class Factory
         $serviceAccount = $this->getServiceAccount();
 
         if ($serviceAccount instanceof ServiceAccount) {
-            $this->normalizer ??= (new Normalizer($this->normalizerCache))->camelToSnakeCase();
+            $builder = new NormalizerBuilder();
+
+            if ($this->normalizerCache !== null) {
+                $builder = $builder->withCache($this->normalizerCache);
+            }
+
+            try {
+                $normalized = $builder->normalizer(Format::array())->normalize($serviceAccount);
+            } catch (Throwable $e) {
+                throw new RuntimeException($e->getMessage(), (int) $e->getCode());
+            }
+
+            assert(is_array($normalized));
 
             return $this->googleAuthTokenCredentials = new ServiceAccountCredentials(
                 self::API_CLIENT_SCOPES,
-                $this->normalizer->toArray($serviceAccount),
+                $normalized,
             );
         }
 
@@ -694,12 +710,39 @@ final class Factory
         }
     }
 
-    private function mapServiceAccount(mixed $value): ServiceAccount
+    /**
+     * @param string|array<mixed> $value
+     */
+    private function mapServiceAccount(#[SensitiveParameter] string|array $value): ServiceAccount
     {
-        $this->mapper ??= (new Mapper($this->mapperCache))
-            ->allowSuperfluousKeys()
-            ->snakeToCamelCase();
+        $input = [];
+        foreach (Source::parse($value) as $key => $item) {
+            $input[lcfirst(str_replace('_', '', ucwords((string) $key, '_')))] = $item;
+        }
 
-        return $this->mapper->map(ServiceAccount::class, Source::parse($value));
+        $builder = (new MapperBuilder())
+            ->allowSuperfluousKeys();
+
+        if ($this->mapperCache !== null) {
+            $builder = $builder->withCache($this->mapperCache);
+        }
+
+        try {
+            return $builder->mapper()->map(ServiceAccount::class, $input);
+        } catch (MappingError $e) {
+            $errorMessages = [];
+            foreach ($e->messages() as $message) {
+                $path = $message->path();
+                $detail = $path === 'privateKey' ? 'Invalid value' : $message->toString();
+                $errorMessages[] = '- `'.$path.'`: '.$detail;
+            }
+
+            $message = 'Could not map type `'.ServiceAccount::class.'`:'.PHP_EOL;
+            $message .= implode(PHP_EOL, $errorMessages);
+
+            throw new InvalidArgumentException($message);
+        } catch (Throwable $e) {
+            throw new RuntimeException($e->getMessage(), (int) $e->getCode());
+        }
     }
 }

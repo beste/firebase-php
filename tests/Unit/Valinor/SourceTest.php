@@ -12,16 +12,12 @@ final class SourceTest extends TestCase
 {
     public function testItSupportsJsonObjectStrings(): void
     {
-        $source = Source::parse('{"foo": "bar"}');
-
-        $this->assertSame(['foo' => 'bar'], iterator_to_array($source));
+        $this->assertSame(['foo' => 'bar'], Source::parse('{"foo": "bar"}'));
     }
 
     public function testItSupportsJsonArrayStrings(): void
     {
-        $source = Source::parse('[{"foo": "bar"}]');
-
-        $this->assertSame([['foo' => 'bar']], iterator_to_array($source));
+        $this->assertSame([['foo' => 'bar']], Source::parse('[{"foo": "bar"}]'));
     }
 
     public function testItRejectsInvalidJsonStrings(): void
@@ -37,10 +33,8 @@ final class SourceTest extends TestCase
         $path = sys_get_temp_dir().'/'.uniqid(base64_encode(__METHOD__), true).'.json';
         file_put_contents($path, '{"foo": "bar"}');
 
-        $source = Source::parse($path);
-
         try {
-            $this->assertSame(['foo' => 'bar'], iterator_to_array($source));
+            $this->assertSame(['foo' => 'bar'], Source::parse($path));
         } finally {
             unlink($path);
         }
@@ -48,9 +42,7 @@ final class SourceTest extends TestCase
 
     public function testItSupportsJsonFilesWithFileExtensionsNotSuggestingJson(): void
     {
-        $source = Source::parse(__DIR__.'/valid.txt');
-
-        $this->assertSame(['foo' => 'bar'], iterator_to_array($source));
+        $this->assertSame(['foo' => 'bar'], Source::parse(__DIR__.'/valid.txt'));
     }
 
     public function testItRejectsInvalidFiles(): void
@@ -92,19 +84,29 @@ final class SourceTest extends TestCase
         }
     }
 
+    public function testItRejectsScalarJsonFiles(): void
+    {
+        $path = sys_get_temp_dir().'/'.uniqid(base64_encode(__METHOD__), true).'.json';
+        file_put_contents($path, '"scalar"');
+
+        try {
+            $this->expectException(InvalidArgumentException::class);
+            $this->expectExceptionMessage('Invalid JSON source');
+            Source::parse($path);
+        } finally {
+            unlink($path);
+        }
+    }
+
     public function testItSupportsArrays(): void
     {
-        $source = Source::parse(['foo' => 'bar']);
-
-        $this->assertSame(['foo' => 'bar'], iterator_to_array($source));
+        $this->assertSame(['foo' => 'bar'], Source::parse(['foo' => 'bar']));
     }
 
     public function testItSupportsIterables(): void
     {
         $iterable = fn() => yield ['foo' => 'bar'];
 
-        $source = Source::parse($iterable());
-
-        $this->assertSame([['foo' => 'bar']], iterator_to_array($source));
+        $this->assertSame([['foo' => 'bar']], Source::parse($iterable()));
     }
 }
