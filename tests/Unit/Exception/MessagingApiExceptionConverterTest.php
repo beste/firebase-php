@@ -152,10 +152,41 @@ final class MessagingApiExceptionConverterTest extends TestCase
                 'code' => 403,
                 'message' => 'The caller does not have permission',
                 'status' => 'PERMISSION_DENIED',
+                'details' => [
+                    [
+                        '@type' => 'type.googleapis.com/google.firebase.fcm.v1.FcmError',
+                        'errorCode' => 'THIRD_PARTY_AUTH_ERROR',
+                    ],
+                ],
             ],
         ]));
 
         $this->assertInstanceOf(AuthenticationError::class, $this->converter->convertResponse($response));
+    }
+
+    public function testItUsesJsonMessageWithoutFallbackRetryAfterOnJsonBadGateway(): void
+    {
+        $response = new Response(
+            502,
+            ['Content-Type' => 'application/JSON; charset=utf-8'],
+            Json::encode(['error' => ['message' => 'Upstream JSON error']]),
+        );
+
+        $converted = $this->converter->convertResponse($response);
+
+        $this->assertInstanceOf(ServerUnavailable::class, $converted);
+        $this->assertSame('Upstream JSON error', $converted->getMessage());
+        $this->assertNotInstanceOf(DateTimeImmutable::class, $converted->retryAfter());
+    }
+
+    public function testItPreservesZeroCodeOnFallbackMessagingError(): void
+    {
+        $response = new Response(504, [], Json::encode(['error' => ['message' => 'Gateway Timeout']]));
+
+        $converted = $this->converter->convertResponse($response);
+
+        $this->assertInstanceOf(MessagingError::class, $converted);
+        $this->assertSame(0, $converted->getCode());
     }
 
     public function testItKnowsWhenToRetryAfterWithSeconds(): void
@@ -215,5 +246,72 @@ final class MessagingApiExceptionConverterTest extends TestCase
 
         $this->assertInstanceOf(ServerUnavailable::class, $converted);
         $this->assertNotInstanceOf(DateTimeImmutable::class, $converted->retryAfter());
+    }
+
+    public function testItHandlesJsonScalarErrorBodies(): void
+    {
+        foreach (['null', '"bad request"', '123', 'false'] as $body) {
+            $converted = $this->converter->convertResponse(new Response(400, [], $body));
+
+            $this->assertInstanceOf(InvalidMessage::class, $converted);
+            $this->assertSame($body, $converted->getMessage());
+            $this->assertSame([], $converted->errors());
+        }
+    }
+
+    public function testItPreservesTopLevelJsonErrorListsAndNulPrefixedErrorObjects(): void
+    {
+        $listBody = '[{"message":"one"}]';
+        $convertedList = $this->converter->convertResponse(new Response(400, [], $listBody));
+        $this->assertInstanceOf(InvalidMessage::class, $convertedList);
+        $this->assertSame($listBody, $convertedList->getMessage());
+        $this->assertSame([['message' => 'one']], $convertedList->errors());
+
+        $nulBody = '{"\u0000k":1,"error":{"message":"Readable error"}}';
+        $convertedNul = $this->converter->convertResponse(new Response(400, [], $nulBody));
+        $this->assertInstanceOf(InvalidMessage::class, $convertedNul);
+        $this->assertSame('Readable error', $convertedNul->getMessage());
+    }
+
+    public function testItIgnoresMalformedOrOverflowingNumericRetryAfterHeaders(): void
+    {
+        foreach (['1.5e9', '-10', '+60', '999999999999999999999999'] as $header) {
+            $converted = $this->converter->convertResponse(new Response(429, ['Retry-After' => $header]));
+
+            $this->assertInstanceOf(QuotaExceeded::class, $converted);
+            $this->assertNull($converted->retryAfter());
+        }
+    }
+
+    public function testItParsesZeroPaddedRetryAfterDelayHeaders(): void
+    {
+        $sixty = $this->converter->convertResponse(new Response(429, ['Retry-After' => '0060']));
+        $this->assertInstanceOf(QuotaExceeded::class, $sixty);
+        $this->assertSame(
+            $this->clock->now()->modify('+60 seconds')->getTimestamp(),
+            $sixty->retryAfter()?->getTimestamp(),
+        );
+
+        $zero = $this->converter->convertResponse(new Response(429, ['Retry-After' => '00']));
+        $this->assertInstanceOf(QuotaExceeded::class, $zero);
+        $this->assertSame(
+            $this->clock->now()->getTimestamp(),
+            $zero->retryAfter()?->getTimestamp(),
+        );
+    }
+
+    public function testRetryAfterSurvivesWithErrorsInBothOrders(): void
+    {
+        $retryAfter = $this->clock->now()->modify('+45 seconds');
+
+        foreach ([new QuotaExceeded('quota'), new ServerUnavailable('unavailable')] as $exception) {
+            $afterErrors = $exception->withRetryAfter($retryAfter)->withErrors(['a' => 1]);
+            $this->assertSame($retryAfter, $afterErrors->retryAfter());
+            $this->assertSame(['a' => 1], $afterErrors->errors());
+
+            $afterRetry = $exception->withErrors(['a' => 1])->withRetryAfter($retryAfter);
+            $this->assertSame($retryAfter, $afterRetry->retryAfter());
+            $this->assertSame(['a' => 1], $afterRetry->errors());
+        }
     }
 }

@@ -7,8 +7,6 @@ namespace Kreait\Firebase;
 use Google\Cloud\Storage\Bucket;
 use Google\Cloud\Storage\StorageClient;
 
-use function array_key_exists;
-
 /**
  * @internal
  */
@@ -34,10 +32,6 @@ final class Storage implements Contract\Storage
     {
         $name ??= $this->defaultBucket;
 
-        if (!array_key_exists($name, $this->buckets)) {
-            $this->buckets[$name] = $this->storageClient->bucket($name);
-        }
-
-        return $this->buckets[$name];
+        return $this->buckets[$name] ??= $this->storageClient->bucket($name);
     }
 }

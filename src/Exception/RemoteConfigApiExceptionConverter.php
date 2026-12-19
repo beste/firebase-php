@@ -14,20 +14,31 @@ use Kreait\Firebase\Exception\RemoteConfig\VersionMismatch;
 use Kreait\Firebase\Http\ErrorResponseParser;
 use Psr\Http\Client\NetworkExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
+use SensitiveParameter;
 use Throwable;
 
-use function mb_stripos;
+use function stripos;
 
 /**
  * @internal
  */
 final readonly class RemoteConfigApiExceptionConverter
 {
+    /**
+     * @var array<non-empty-string, class-string<RemoteConfigException>>
+     */
+    private const array ERROR_MAP = [
+        'permission_denied' => PermissionDenied::class,
+        'aborted' => OperationAborted::class,
+        'version_mismatch' => VersionMismatch::class,
+        'validation_error' => ValidationFailed::class,
+    ];
+
     public function __construct(private ErrorResponseParser $responseParser)
     {
     }
 
-    public function convertException(Throwable $exception): RemoteConfigException
+    public function convertException(#[SensitiveParameter] Throwable $exception): RemoteConfigException
     {
         if ($exception instanceof RequestException) {
             return $this->convertGuzzleRequestException($exception);
@@ -43,33 +54,38 @@ final readonly class RemoteConfigApiExceptionConverter
         return new RemoteConfigError(message: $exception->getMessage(), previous: $exception);
     }
 
-    private function convertGuzzleRequestException(RequestException $e): RemoteConfigException
+    public function convertResponse(#[SensitiveParameter] ResponseInterface $response): RemoteConfigException
     {
-        $message = $e->getMessage();
-        $code = $e->getCode();
+        $code = $response->getStatusCode();
+        $message = ErrorResponseParser::extractErrorMessage(
+            $response,
+            "The Remote Config API returned an error response (HTTP {$code}).",
+        );
+
+        return $this->convertMessageAndCode($message, $code, null);
+    }
+
+    private function convertGuzzleRequestException(#[SensitiveParameter] RequestException $e): RemoteConfigException
+    {
         $response = method_exists($e, 'getResponse') ? $e->getResponse() : null;
 
         if ($response instanceof ResponseInterface) {
-            $message = $this->responseParser->getErrorReasonFromResponse($response);
-            $code = $response->getStatusCode();
+            return $this->convertResponse($response);
         }
 
-        if (mb_stripos($message, 'permission_denied') !== false) {
-            return new PermissionDenied($message, $code, $e);
+        [$message, $code] = $this->responseParser->parseRequestException($e);
+
+        return $this->convertMessageAndCode($message, $code, $e);
+    }
+
+    private function convertMessageAndCode(#[SensitiveParameter] string $message, int $code, #[SensitiveParameter] ?Throwable $previous): RemoteConfigException
+    {
+        foreach (self::ERROR_MAP as $needle => $exceptionClass) {
+            if (stripos($message, $needle) !== false) {
+                return new $exceptionClass($message, $code, $previous);
+            }
         }
 
-        if (mb_stripos($message, 'aborted') !== false) {
-            return new OperationAborted($message, $code, $e);
-        }
-
-        if (mb_stripos($message, 'version_mismatch') !== false) {
-            return new VersionMismatch($message, $code, $e);
-        }
-
-        if (mb_stripos($message, 'validation_error') !== false) {
-            return new ValidationFailed($message, $code, $e);
-        }
-
-        return new RemoteConfigError($message, $code, $e);
+        return new RemoteConfigError($message, $code, $previous);
     }
 }

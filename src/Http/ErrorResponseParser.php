@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Http;
 
-use Beste\Json;
+use GuzzleHttp\Exception\RequestException;
+use Kreait\Firebase\Util;
 use Psr\Http\Message\ResponseInterface;
+use SensitiveParameter;
 use UnexpectedValueException;
 
+use function is_array;
 use function is_string;
 
 /**
@@ -15,36 +18,65 @@ use function is_string;
  */
 final class ErrorResponseParser
 {
-    public function getErrorReasonFromResponse(ResponseInterface $response): string
+    /** @return array{string, int} */
+    public function parseRequestException(RequestException $exception): array
+    {
+        $response = method_exists($exception, 'getResponse') ? $exception->getResponse() : null;
+
+        if ($response instanceof ResponseInterface) {
+            return [$this->getErrorReasonFromResponse($response), $response->getStatusCode()];
+        }
+
+        return [$exception->getMessage(), $exception->getCode()];
+    }
+
+    public function getErrorReasonFromResponse(#[SensitiveParameter] ResponseInterface $response): string
+    {
+        return $this->parseResponse($response)[0];
+    }
+
+    /**
+     * @return array{0: string, 1: array<mixed>}
+     */
+    public function parseResponse(#[SensitiveParameter] ResponseInterface $response): array
     {
         $responseBody = (string) $response->getBody();
 
         try {
-            $data = Json::decode($responseBody, true);
+            $data = Util::decodeJson($responseBody, true);
         } catch (UnexpectedValueException) {
-            return $responseBody;
+            return [$responseBody, []];
         }
 
-        if (is_string($data['error']['message'] ?? null)) {
-            return $data['error']['message'];
+        if (!is_array($data)) {
+            return [$responseBody, []];
         }
 
-        if (is_string($data['error'] ?? null)) {
-            return $data['error'];
-        }
+        $error = $data['error'] ?? null;
+        $reason = match (true) {
+            is_array($error) && is_string($error['message'] ?? null) => $error['message'],
+            is_string($error) => $error,
+            default => $responseBody,
+        };
 
-        return $responseBody;
+        return [$reason, $data];
     }
 
-    /**
-     * @return array<mixed>
-     */
-    public function getErrorsFromResponse(ResponseInterface $response): array
+    public static function extractErrorMessage(#[SensitiveParameter] ResponseInterface $response, string $fallbackMessage): string
     {
         try {
-            return Json::decode((string) $response->getBody(), true);
+            $decoded = Util::decodeJson((string) $response->getBody(), true);
         } catch (UnexpectedValueException) {
-            return [];
+            return $fallbackMessage;
         }
+
+        if (!is_array($decoded)) {
+            return $fallbackMessage;
+        }
+
+        $error = $decoded['error'] ?? null;
+        $message = is_array($error) ? ($error['message'] ?? null) : null;
+
+        return is_string($message) && $message !== '' ? $message : $fallbackMessage;
     }
 }

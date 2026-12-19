@@ -234,4 +234,31 @@ final class FactoryTest extends TestCase
             }
         }
     }
+
+    public function testChangingProjectsDoesNotReuseDerivedDefaults(): void
+    {
+        $factory = (new Factory())->withServiceAccount(self::$serviceAccount);
+        $this->assertSame('demo-project.firebaseio.com', $factory->createDatabase()->getReference()->getUri()->getHost());
+        $this->assertSame('demo-project.appspot.com', $factory->createStorage()->getBucket()->name());
+
+        $other = $factory->withProjectId('demo-other');
+        $this->assertSame('demo-other.firebaseio.com', $other->createDatabase()->getReference()->getUri()->getHost());
+        $this->assertSame('demo-other.appspot.com', $other->createStorage()->getBucket()->name());
+
+        $account = [...self::$serviceAccount, 'project_id' => 'demo-new'];
+        $replacement = $factory->withServiceAccount($account);
+        $this->assertSame('demo-other.firebaseio.com', $other->withServiceAccount($account)->createDatabase()->getReference()->getUri()->getHost());
+        $this->assertSame('demo-new.firebaseio.com', $replacement->createDatabase()->getReference()->getUri()->getHost());
+    }
+
+    public function testReplacingServiceAccountChangesTokenIssuerWithExplicitProject(): void
+    {
+        $factory = (new Factory())->withProjectId('demo-project')->withServiceAccount(self::$serviceAccount);
+        $first = $factory->createAuth()->createCustomToken('user');
+        $this->assertSame(self::$serviceAccount['client_email'], $first->claims()->get('iss'));
+
+        $email = 'second@demo-project.iam.gserviceaccount.com';
+        $other = $factory->withServiceAccount([...self::$serviceAccount, 'client_email' => $email]);
+        $this->assertSame($email, $other->createAuth()->createCustomToken('user')->claims()->get('iss'));
+    }
 }

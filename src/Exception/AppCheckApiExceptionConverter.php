@@ -12,6 +12,7 @@ use Kreait\Firebase\Exception\AppCheck\PermissionDenied;
 use Kreait\Firebase\Http\ErrorResponseParser;
 use Psr\Http\Client\NetworkExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
+use SensitiveParameter;
 use Throwable;
 
 /**
@@ -23,7 +24,7 @@ final readonly class AppCheckApiExceptionConverter
     {
     }
 
-    public function convertException(Throwable $exception): AppCheckException
+    public function convertException(#[SensitiveParameter] Throwable $exception): AppCheckException
     {
         if ($exception instanceof RequestException) {
             return $this->convertGuzzleRequestException($exception);
@@ -39,16 +40,30 @@ final readonly class AppCheckApiExceptionConverter
         return new AppCheckError(message: $exception->getMessage(), previous: $exception);
     }
 
-    private function convertGuzzleRequestException(RequestException $e): AppCheckException
+    public function convertResponse(#[SensitiveParameter] ResponseInterface $response): AppCheckException
     {
-        $message = $e->getMessage();
-        $code = $e->getCode();
+        $code = $response->getStatusCode();
+        $fallback = match ($code) {
+            StatusCode::STATUS_UNAUTHORIZED, StatusCode::STATUS_FORBIDDEN => 'Permission denied.',
+            default => "The App Check API returned an error response (HTTP {$code}).",
+        };
+        $message = ErrorResponseParser::extractErrorMessage($response, $fallback);
+
+        return match ($code) {
+            StatusCode::STATUS_UNAUTHORIZED, StatusCode::STATUS_FORBIDDEN => new PermissionDenied($message, $code),
+            default => new AppCheckError($message, $code),
+        };
+    }
+
+    private function convertGuzzleRequestException(#[SensitiveParameter] RequestException $e): AppCheckException
+    {
         $response = method_exists($e, 'getResponse') ? $e->getResponse() : null;
 
         if ($response instanceof ResponseInterface) {
-            $message = $this->responseParser->getErrorReasonFromResponse($response);
-            $code = $response->getStatusCode();
+            return $this->convertResponse($response);
         }
+
+        [$message, $code] = $this->responseParser->parseRequestException($e);
 
         return match ($code) {
             StatusCode::STATUS_UNAUTHORIZED, StatusCode::STATUS_FORBIDDEN => new PermissionDenied($message, $code, $e),
