@@ -93,6 +93,7 @@ jobs:
         with:
           path: |
             tools/composer-normalize
+            tools/composer-unused
             tools/infection
             tools/php-cs-fixer
             tools/phpunit

@@ -115,10 +115,12 @@
         "lint": [
             "XDEBUG_MODE=off tools/rector --ansi --dry-run",
             "XDEBUG_MODE=off tools/php-cs-fixer check --ansi --diff --verbose",
-            "@lint:composer"
+            "@lint:composer",
+            "@lint:dependencies"
         ],
         "lint:composer": "XDEBUG_MODE=off tools/composer-normalize --ansi --dry-run",
         "lint:composer:fix": "XDEBUG_MODE=off tools/composer-normalize --ansi",
+        "lint:dependencies": "XDEBUG_MODE=off tools/composer-unused --no-progress",
         "lint:fix": [
             "XDEBUG_MODE=off tools/rector --ansi",
             "XDEBUG_MODE=off tools/php-cs-fixer fix --ansi --diff --verbose",
@@ -166,7 +168,7 @@
         "tools:bc:install": "XDEBUG_MODE=off composer --working-dir=tools/.bc install --no-interaction --no-progress --ansi",
         "tools:bc:update": "XDEBUG_MODE=off composer --working-dir=tools/.bc update --no-interaction --no-progress --ansi",
         "tools:docs:update": "uv lock --project docs --upgrade",
-        "tools:install": "XDEBUG_MODE=off tools/phive --no-progress install --trust-gpg-keys E82B2FB314E9906E,4AA394086372C20A,C00543248C87FB13,C5095986493B4AA0",
+        "tools:install": "XDEBUG_MODE=off tools/phive --no-progress install --trust-gpg-keys E82B2FB314E9906E,4AA394086372C20A,C00543248C87FB13,C460D6928DF1F8DE,C5095986493B4AA0",
         "tools:link": [
             "ln -snf phpunit tools/phpunit.phar",
             "ln -snf .phpstan/vendor/bin/phpstan tools/phpstan",
