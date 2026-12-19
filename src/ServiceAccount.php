@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase;
 
+use CuyZ\Valinor\Normalizer\Configurator\NormalizeKeysToSnakeCase;
 use SensitiveParameter;
 
 /**
  * @internal
  */
+#[NormalizeKeysToSnakeCase]
 final class ServiceAccount
 {
     public function __construct(
