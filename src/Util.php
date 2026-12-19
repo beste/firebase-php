@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kreait\Firebase;
 
 use Beste\Json;
+use Kreait\Firebase\JWT\Util as JwtUtil;
 use SensitiveParameter;
 use stdClass;
 use UnexpectedValueException;
@@ -65,9 +66,9 @@ final class Util
      */
     public static function authEmulatorHost(): ?string
     {
-        // Keep in sync with Kreait\Firebase\JWT\Util::authEmulatorHost(), which treats any
-        // non-empty trimmed value (including '0') as emulator mode and skips signature verification.
-        return self::getenv('FIREBASE_AUTH_EMULATOR_HOST');
+        $emulatorHost = JwtUtil::authEmulatorHost();
+
+        return $emulatorHost !== '' ? $emulatorHost : null;
     }
 
     /**
