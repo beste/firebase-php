@@ -263,7 +263,7 @@ final class FactoryTest extends TestCase
         $this->assertSame($email, $other->createAuth()->createCustomToken('user')->claims()->get('iss'));
     }
 
-    public function testZeroEmulatorHostKeepsAuthInEmulatorModeAndRtdbInProduction(): void
+    public function testZeroEmulatorHostKeepsAuthAndRtdbInProduction(): void
     {
         $previousAuth = Util::getenv('FIREBASE_AUTH_EMULATOR_HOST');
         $previousRtdb = Util::getenv('FIREBASE_DATABASE_EMULATOR_HOST');
@@ -271,6 +271,7 @@ final class FactoryTest extends TestCase
         /** @var list<RequestInterface> $capturedRequests */
         $capturedRequests = [];
         $stack = HandlerStack::create(new MockHandler([
+            new Response(200, [], '{"access_token":"tok","expires_in":3600}'),
             new Response(200, [], '{"users":[{"localId":"uid-1","createdAt":"1700000000000"}]}'),
         ]));
         $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$capturedRequests): RequestInterface {
@@ -283,7 +284,7 @@ final class FactoryTest extends TestCase
             Util::putenv('FIREBASE_AUTH_EMULATOR_HOST', '0');
             Util::putenv('FIREBASE_DATABASE_EMULATOR_HOST', '0');
 
-            $this->assertSame('0', Util::authEmulatorHost());
+            $this->assertNull(Util::authEmulatorHost());
             $this->assertNull(Util::rtdbEmulatorHost());
 
             $factory = (new Factory())
@@ -292,9 +293,9 @@ final class FactoryTest extends TestCase
 
             $factory->createAuth()->getUser('uid-1');
 
-            $this->assertCount(1, $capturedRequests);
-            $this->assertSame('http', $capturedRequests[0]->getUri()->getScheme());
-            $this->assertSame('0', $capturedRequests[0]->getUri()->getHost());
+            $this->assertCount(2, $capturedRequests);
+            $this->assertSame('https', $capturedRequests[1]->getUri()->getScheme());
+            $this->assertSame('identitytoolkit.googleapis.com', $capturedRequests[1]->getUri()->getHost());
 
             $this->assertSame('https://demo-project.firebaseio.com/', (string) $factory->createDatabase()->getReference());
         } finally {
