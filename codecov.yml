@@ -1,16 +1,18 @@
 comment:
   layout: "reach,diff,flags"
   show_carryforward_flags: true
+  require_changes: true
 
 coverage:
   status:
     project:
       default:
         informational: true
+    patch:
+      default:
+        informational: true
 
 flag_management:
   individual_flags:
     - name: integration
-      carryforward: true
-    - name: emulator
       carryforward: true
