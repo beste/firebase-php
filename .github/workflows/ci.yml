@@ -621,6 +621,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup PHP
@@ -628,7 +629,7 @@ jobs:
         with:
           php-version: "8.5"
           tools: composer, pecl
-          coverage: xdebug
+          coverage: pcov
 
       - name: Get Composer cache directory
         id: composer-cache
@@ -675,15 +676,36 @@ jobs:
 
       - name: Run Infection
         env:
-          XDEBUG_MODE: coverage
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
           STRYKER_DASHBOARD_API_KEY: ${{ secrets.STRYKER_DASHBOARD_API_KEY }}
         run: |
-          tools/infection \
-            --no-interaction \
-            --no-progress \
-            --only-covering-test-cases \
-            --logger-github=false \
+          args=(
+            --no-interaction
+            --no-progress
+            --only-covering-test-cases
             --show-mutations
+          )
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if ! git diff --quiet "origin/${BASE_REF}...HEAD" -- infection.json5.dist .github/workflows/ci.yml .phive/phars.xml; then
+              echo "Mutation testing config, workflow, or Phive tool definitions changed; running full suite."
+              args+=(--logger-github=false)
+            elif git diff --quiet --diff-filter=AM "origin/${BASE_REF}...HEAD" -- src; then
+              echo "No added or modified files in src/; skipping mutation testing."
+              exit 0
+            else
+              args+=(
+                --git-diff-lines
+                --git-diff-base="origin/${BASE_REF}"
+                --logger-github
+              )
+            fi
+          else
+            args+=(--logger-github=false)
+          fi
+
+          tools/infection "${args[@]}"
 
   bc-check:
     name: Backward Compatibility Check
