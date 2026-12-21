@@ -15,6 +15,7 @@ exclude = [
     '^https://firebase-php\.readthedocs\.io/?$',
     '^https://github.com/pulls',
     '^https://stackoverflow.com', # Since recently returns a 403 for some reason
+    '^https://opensource\.org/license/MIT', # Returns 403 to CI runners behind bot protection
     '^https://console.firebase.google.com',
     '^https://console.cloud.google.com',
     '^https://jb.gg',
