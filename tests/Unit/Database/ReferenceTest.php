@@ -43,6 +43,8 @@ final class ReferenceTest extends TestCase
     {
         $root = $this->database->getReference();
         $this->assertNull($root->getKey());
+        $this->assertSame('', $this->database->getReference('   ')->getPath());
+        $this->assertSame((string) $root, (string) $root->getChild('users')->getParent());
         $this->assertSame('', $root->getPath());
         $this->assertSame('https://project.firebaseio.com/', (string) $root);
 
@@ -84,5 +86,11 @@ final class ReferenceTest extends TestCase
 
         $this->expectException(OutOfRangeException::class);
         $ref->getChildKeys();
+    }
+
+    public function testGetReferenceFromUrlRejectsMalformedUriWithSdkException(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->database->getReferenceFromUrl('http://[invalid');
     }
 }

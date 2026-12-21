@@ -22,6 +22,7 @@ Please update your remote URL if you have forked or cloned the repository.
 ### Realtime Database
 
 * Fixed `Reference::getChild()` producing a leading double slash in the URI path when called on the root reference.
+* `getParent()` returns the root for top-level references.
 
 ### Remote Config
 

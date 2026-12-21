@@ -44,7 +44,11 @@ final readonly class Database implements Contract\Database
 
     public function getReferenceFromUrl(UriInterface|string $uri): Reference
     {
-        $uri = $uri instanceof UriInterface ? $uri : new Uri($uri);
+        try {
+            $uri = $uri instanceof UriInterface ? $uri : new Uri($uri);
+        } catch (\InvalidArgumentException $e) {
+            throw new InvalidArgumentException(message: $e->getMessage(), previous: $e);
+        }
 
         if (($givenHost = $uri->getHost()) !== ($dbHost = $this->uri->getHost())) {
             throw new InvalidArgumentException(sprintf(
