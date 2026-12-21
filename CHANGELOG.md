@@ -23,6 +23,8 @@ Please update your remote URL if you have forked or cloned the repository.
 
 * Fixed `Reference::getChild()` producing a leading double slash in the URI path when called on the root reference.
 * `getParent()` returns the root for top-level references. Transactions reject references to another database host.
+* Snapshot lookups and `orderByChild()` interpret paths literally, including hyphenated and numeric keys.
+  The SDK no longer requires `mtdowling/jmespath.php`. Require it directly if your application uses it.
 
 ### Remote Config
 
