@@ -2,20 +2,6 @@ name: CI
 
 on:
   pull_request:
-    paths:
-      - "src/**"
-      - "tests/**"
-      - "composer.json"
-      - ".phive/phars.xml"
-      - "phpstan.neon.dist"
-      - "phpunit.xml.dist"
-      - "firebase.json"
-      - "infection.json5.dist"
-      - ".php-cs-fixer.dist.php"
-      - "rector.php"
-      - "tools/**"
-      - ".github/workflows/ci.yml"
-      - ".github/workflows/secure-tests.yml"
   push:
     branches: ['8.x']
     paths:
@@ -770,3 +756,23 @@ jobs:
       TEST_FIREBASE_TENANT_ID: ${{ secrets.TEST_FIREBASE_TENANT_ID }}
       TEST_REGISTRATION_TOKENS: ${{ secrets.TEST_REGISTRATION_TOKENS }}
       TEST_FIREBASE_INSTALLATION_IDS: ${{ secrets.TEST_FIREBASE_INSTALLATION_IDS }}
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ !cancelled() }}
+    needs:
+      - dependency-validation
+      - static-analysis
+      - dependency-audit
+      - lint
+      - tests
+      - emulator-tests
+      - mutation-testing
+      - bc-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Fail if any required job did not succeed
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+        run: exit 1
