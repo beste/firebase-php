@@ -13,6 +13,7 @@ use GuzzleHttp\Psr7\Uri;
 use Kreait\Firebase\Database\ApiClient;
 use Kreait\Firebase\Database\Reference;
 use Kreait\Firebase\Database\UrlBuilder;
+use Kreait\Firebase\Exception\Database\DatabaseError;
 use Kreait\Firebase\Exception\Database\DatabaseNotFound;
 use Kreait\Firebase\Exception\Database\UnsupportedQuery;
 use Kreait\Firebase\Exception\DatabaseApiExceptionConverter;
@@ -101,6 +102,7 @@ final class QueryTest extends TestCase
     {
         $this->mock->append(
             new Response(400, [], '{"error":"Index not defined"}'),
+            new Response(503, [], '{"error":"Service Unavailable"}'),
             new Response(404, [], '{"error":"Not found"}'),
         );
 
@@ -109,6 +111,17 @@ final class QueryTest extends TestCase
             $this->fail('Expected UnsupportedQuery.');
         } catch (UnsupportedQuery $e) {
             $this->assertStringContainsString('Index not defined', $e->getMessage());
+            $this->assertInstanceOf(DatabaseError::class, $e->getPrevious());
+            $this->assertSame(400, $e->getPrevious()->getCode());
+        }
+
+        try {
+            $this->ref->orderByValue()->getSnapshot();
+            $this->fail('Expected UnsupportedQuery.');
+        } catch (UnsupportedQuery $e) {
+            $this->assertStringContainsString('Service Unavailable', $e->getMessage());
+            $this->assertInstanceOf(DatabaseError::class, $e->getPrevious());
+            $this->assertSame(503, $e->getPrevious()->getCode());
         }
 
         $this->expectException(DatabaseNotFound::class);
