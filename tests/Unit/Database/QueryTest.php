@@ -4,24 +4,31 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Tests\Unit\Database;
 
+use Beste\Json;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\Uri;
+use Iterator;
 use Kreait\Firebase\Database\ApiClient;
+use Kreait\Firebase\Database\Query;
 use Kreait\Firebase\Database\Reference;
 use Kreait\Firebase\Database\UrlBuilder;
 use Kreait\Firebase\Exception\Database\DatabaseError;
 use Kreait\Firebase\Exception\Database\DatabaseNotFound;
 use Kreait\Firebase\Exception\Database\UnsupportedQuery;
 use Kreait\Firebase\Exception\DatabaseApiExceptionConverter;
+use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Http\ErrorResponseParser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 
 use function parse_str;
+use function rawurlencode;
+use function sprintf;
 
 /**
  * @internal
@@ -30,10 +37,14 @@ final class QueryTest extends TestCase
 {
     private MockHandler $mock;
 
-    /** @var list<RequestInterface> */
+    /**
+     * @var list<RequestInterface>
+     */
     private array $requests = [];
 
     private Reference $ref;
+
+    private ApiClient $apiClient;
 
     protected function setUp(): void
     {
@@ -47,12 +58,25 @@ final class QueryTest extends TestCase
             return $request;
         }));
 
-        $apiClient = new ApiClient(
+        $this->apiClient = new ApiClient(
             new Client(['handler' => $stack]),
             UrlBuilder::create('https://project.firebaseio.com'),
             new DatabaseApiExceptionConverter(new ErrorResponseParser()),
         );
-        $this->ref = new Reference(new Uri('https://project.firebaseio.com/items'), $apiClient);
+        $this->ref = new Reference(new Uri('https://project.firebaseio.com/items'), $this->apiClient);
+    }
+
+    public function testLimitingAQueryPreservesItsNamespaceAndOriginalUri(): void
+    {
+        $uri = new Uri('http://localhost:9000/items?ns=demo-project');
+        $query = new Query(new Reference($uri, $this->apiClient), $this->apiClient);
+
+        $limited = $query->limitToFirst(2);
+
+        parse_str($limited->getUri()->getQuery(), $params);
+        $this->assertSame('demo-project', $params['ns']);
+        $this->assertSame('2', $params['limitToFirst']);
+        $this->assertSame((string) $uri, (string) $query->getUri());
     }
 
     public function testQueryModifiersBuildUriAndTransformValues(): void
@@ -88,6 +112,124 @@ final class QueryTest extends TestCase
         $this->assertSame('/items', $this->requests[0]->getUri()->getPath());
         parse_str($this->requests[0]->getUri()->getQuery(), $sentParams);
         $this->assertSame($params, $sentParams);
+    }
+
+    public function testFilterEncodingForScalars(): void
+    {
+        $this->assertStringContainsString('startAt=1', (string) $this->ref->startAt(1));
+        $this->assertStringContainsString('startAt=%22value%22', (string) $this->ref->startAt('value'));
+        $this->assertStringContainsString('startAfter=1', (string) $this->ref->startAfter(1));
+        $this->assertStringContainsString('startAfter=%22value%22', (string) $this->ref->startAfter('value'));
+        $this->assertStringContainsString('endAt=1', (string) $this->ref->endAt(1));
+        $this->assertStringContainsString('endAt=%22value%22', (string) $this->ref->endAt('value'));
+        $this->assertStringContainsString('endBefore=1', (string) $this->ref->endBefore(1));
+        $this->assertStringContainsString('endBefore=%22value%22', (string) $this->ref->endBefore('value'));
+        $this->assertStringContainsString('equalTo=1', (string) $this->ref->equalTo(1));
+        $this->assertStringContainsString('equalTo=%22value%22', (string) $this->ref->equalTo('value'));
+        $this->assertStringContainsString('limitToFirst=1', (string) $this->ref->limitToFirst(1));
+        $this->assertStringContainsString('limitToLast=1', (string) $this->ref->limitToLast(1));
+        $this->assertStringContainsString('shallow=true', (string) $this->ref->shallow());
+    }
+
+    public function testLimitToFirstRejectsNonPositiveLimit(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->ref->limitToFirst(0);
+    }
+
+    public function testLimitToLastRejectsNonPositiveLimit(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->ref->limitToLast(0);
+    }
+
+    #[DataProvider('orderByChildProvider')]
+    public function testOrderByChild(string $childKey, mixed $expected, mixed $given): void
+    {
+        $this->mock->append(new Response(200, [], Json::encode($given)));
+
+        $query = $this->ref->orderByChild($childKey);
+
+        $this->assertStringContainsString('orderBy='.rawurlencode(sprintf('"%s"', $childKey)), (string) $query);
+        $this->assertSame($expected, $query->getValue());
+    }
+
+    /**
+     * @return Iterator<array<int, mixed>>
+     */
+    public static function orderByChildProvider(): Iterator
+    {
+        yield 'scalar' => ['key', 'scalar', 'scalar'];
+        yield 'array' => [
+            'key',
+            [
+                'third' => ['key' => 1],
+                'fourth' => ['key' => 2],
+                'first' => ['key' => 3],
+                'second' => ['key' => 4],
+            ],
+            [
+                'first' => ['key' => 3],
+                'second' => ['key' => 4],
+                'third' => ['key' => 1],
+                'fourth' => ['key' => 2],
+            ],
+        ];
+        yield 'literal nested keys and stable ties' => [
+            'first-name/0',
+            ['c' => [], 'b' => ['first-name' => [1]], 'a' => ['first-name' => [1]], 'd' => ['first-name' => [2]]],
+            ['d' => ['first-name' => [2]], 'b' => ['first-name' => [1]], 'a' => ['first-name' => [1]], 'c' => []],
+        ];
+        yield 'nested' => [
+            'child/grandchild',
+            [
+                'third' => ['child' => ['grandchild' => 1]],
+                'fourth' => ['child' => ['grandchild' => 2]],
+                'first' => ['child' => ['grandchild' => 3]],
+                'second' => ['child' => ['grandchild' => 4]],
+            ],
+            [
+                'first' => ['child' => ['grandchild' => 3]],
+                'second' => ['child' => ['grandchild' => 4]],
+                'third' => ['child' => ['grandchild' => 1]],
+                'fourth' => ['child' => ['grandchild' => 2]],
+            ],
+        ];
+        yield 'super_nested' => [
+            'child/grandchild/great_grandchild',
+            [
+                'third' => ['child' => ['grandchild' => ['great_grandchild' => 1]]],
+                'fourth' => ['child' => ['grandchild' => ['great_grandchild' => 2]]],
+                'first' => ['child' => ['grandchild' => ['great_grandchild' => 3]]],
+                'second' => ['child' => ['grandchild' => ['great_grandchild' => 4]]],
+            ],
+            [
+                'first' => ['child' => ['grandchild' => ['great_grandchild' => 3]]],
+                'second' => ['child' => ['grandchild' => ['great_grandchild' => 4]]],
+                'third' => ['child' => ['grandchild' => ['great_grandchild' => 1]]],
+                'fourth' => ['child' => ['grandchild' => ['great_grandchild' => 2]]],
+            ],
+        ];
+    }
+
+    public function testOrderByKeyAndValueSortArraysAndPassThroughScalars(): void
+    {
+        $this->mock->append(
+            new Response(200, [], '"scalar"'),
+            new Response(200, [], '{"c":"any","a":"any","d":"any","b":"any"}'),
+            new Response(200, [], '"scalar"'),
+            new Response(200, [], '{"first":3,"second":4,"third":1,"fourth":2}'),
+        );
+
+        $this->assertStringContainsString('orderBy='.rawurlencode('"$key"'), (string) $this->ref->orderByKey());
+        $this->assertSame('scalar', $this->ref->orderByKey()->getValue());
+        $this->assertSame(['a' => 'any', 'b' => 'any', 'c' => 'any', 'd' => 'any'], $this->ref->orderByKey()->getValue());
+
+        $this->assertStringContainsString('orderBy='.rawurlencode('"$value"'), (string) $this->ref->orderByValue());
+        $this->assertSame('scalar', $this->ref->orderByValue()->getValue());
+        $this->assertSame(['third' => 1, 'fourth' => 2, 'first' => 3, 'second' => 4], $this->ref->orderByValue()->getValue());
     }
 
     public function testOnlyOneSorterIsAllowed(): void

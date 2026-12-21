@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Kreait\Firebase\Database;
 
-use Kreait\Firebase\Database\Query\Sorter\Noop;
 use Kreait\Firebase\Exception\DatabaseException;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\OutOfRangeException;
@@ -324,6 +323,6 @@ final readonly class Reference implements Stringable
      */
     private function query(): Query
     {
-        return new Query($this, $this->apiClient, [], new Noop());
+        return new Query($this, $this->apiClient);
     }
 }
