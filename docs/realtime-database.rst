@@ -406,6 +406,11 @@ use a transaction to write the new value to the counter. Instead of two writes t
 counter to the same number, one of the write requests fails and you can then retry the
 request with the new value.
 
+Each write takes effect immediately. If a later write fails, earlier writes remain
+in place. To change several values together, read their common parent with
+``snapshot()``, change the values in that snapshot's data, and call ``set()`` once
+on the parent reference. Use references from the same database throughout.
+
 Replace data inside a transaction
 =================================
 

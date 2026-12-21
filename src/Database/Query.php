@@ -88,7 +88,7 @@ final readonly class Query implements Stringable
             throw new UnsupportedQuery(
                 query: $this,
                 message: $e->getMessage(),
-                previous: $e->getPrevious()
+                previous: $e->getPrevious() ?? $e,
             );
         }
 
