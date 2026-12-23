@@ -22,6 +22,7 @@ final class CloudMessageTest extends TestCase
     public function testEmptyMessage(): void
     {
         $this->assertSame('[]', Json::encode(CloudMessage::new()));
+        $this->assertSame('[]', Json::encode(CloudMessage::fromArray([])));
     }
 
     public function testAnEmptyMessageHasNoTarget(): void

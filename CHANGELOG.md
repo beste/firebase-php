@@ -19,6 +19,13 @@ Please update your remote URL if you have forked or cloned the repository.
 * Token exchange and debug token helpers mark token payloads with `#[SensitiveParameter]`,
   and JSON decode errors omit raw responses from exception traces.
 
+### Cloud Messaging
+
+* `SendReport::message()` preserves the exact target and payload sent for raw arrays and custom `Message` implementations (including empty JSON objects), so failed messages can be retried safely with `sendAll()`.
+* Message sends validate every topic before dispatching a batch and strip `/topic/` and `/topics/` prefixes from sent payloads.
+* Topic subscriptions deduplicate normalized topic names and run in batches of up to 25.
+  `unsubscribeFromAllTopics()` processes each token once and returns an error string for that token if a removal fails.
+
 ### Realtime Database
 
 * Fixed `Reference::getChild()` producing a leading double slash in the URI path when called on the root reference.

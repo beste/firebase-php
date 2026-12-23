@@ -9,6 +9,8 @@ use GuzzleHttp\Pool;
 use GuzzleHttp\Promise\PromiseInterface;
 use Iterator;
 use Psr\Http\Message\RequestInterface;
+use SensitiveParameter;
+use stdClass;
 
 /**
  * @internal
@@ -22,7 +24,8 @@ final readonly class ApiClient
     ) {
     }
 
-    public function createSendRequestForMessage(Message $message, bool $validateOnly): RequestInterface
+    /** @param array<mixed>|stdClass $message */
+    public function createSendRequestForMessage(#[SensitiveParameter] array|stdClass $message, bool $validateOnly): RequestInterface
     {
         return $this->requestFactory->createRequest($message, $this->projectId, $validateOnly);
     }
@@ -31,8 +34,12 @@ final readonly class ApiClient
      * @param list<RequestInterface>|Iterator<RequestInterface> $requests
      * @param array<string, mixed> $config
      */
-    public function pool(array|Iterator $requests, array $config): PromiseInterface
+    public function pool(#[SensitiveParameter] array|Iterator $requests, array $config): PromiseInterface
     {
+        $options = $config['options'] ?? [];
+        $options['http_errors'] = false;
+        $config['options'] = $options;
+
         $pool = new Pool($this->client, $requests, $config);
 
         return $pool->promise();

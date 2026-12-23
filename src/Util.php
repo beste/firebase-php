@@ -102,18 +102,25 @@ final class Util
         try {
             return Json::encode($data, $options);
         } catch (UnexpectedValueException $e) {
+            // Drop the unredacted Beste\Json::encode() frame from the trace.
             throw new UnexpectedValueException($e->getMessage());
         }
     }
 
     /**
-     * Decodes JSON while exposing the true runtime mixed type (including JSON scalars).
+     * Decodes JSON while exposing the true runtime mixed type (including JSON scalars)
+     * and redacting the input from exception traces on failure.
      *
      * @throws UnexpectedValueException
      */
     public static function decodeJson(#[SensitiveParameter] string $json, bool $forceArray = true): mixed
     {
-        return Json::decode($json, $forceArray);
+        try {
+            return Json::decode($json, $forceArray);
+        } catch (UnexpectedValueException $e) {
+            // Drop the unredacted Beste\Json::decode() frame from the trace.
+            throw new UnexpectedValueException($e->getMessage());
+        }
     }
 
     /**
