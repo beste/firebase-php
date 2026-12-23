@@ -395,7 +395,7 @@ jobs:
           extensions: ${{ env.extensions }}
           ini-values: grpc.grpc_verbosity=error, grpc.grpc_trace=
           tools: composer, pecl
-          coverage: xdebug
+          coverage: pcov
 
       - name: Setup problem matchers for PHP
         run: echo "::add-matcher::${MATCHER_PATH}"
@@ -468,7 +468,6 @@ jobs:
 
       - name: Run Emulator Tests
         env:
-          XDEBUG_MODE: coverage
           # Work around ext-grpc shutdown segfault on PHP 8.5 (https://github.com/grpc/grpc/issues/42242)
           ZEND_DONT_UNLOAD_MODULES: "1"
         run: |
@@ -515,7 +514,7 @@ jobs:
         with:
           php-version: "8.5"
           tools: composer, pecl
-          coverage: xdebug
+          coverage: pcov
 
       - name: Get Composer cache directory
         id: composer-cache
