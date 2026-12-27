@@ -66,7 +66,7 @@ final readonly class ParameterValue implements JsonSerializable
     {
         return match (true) {
             array_key_exists('value', $data) => self::withValue($data['value']),
-            array_key_exists('useInAppDefault', $data) => self::inAppDefault(),
+            ($data['useInAppDefault'] ?? false) === true => self::inAppDefault(),
             array_key_exists('personalizationValue', $data) => self::withPersonalizationValue(PersonalizationValue::fromArray($data['personalizationValue'])),
             array_key_exists('rolloutValue', $data) => self::withRolloutValue(RolloutValue::fromArray($data['rolloutValue'])),
             array_key_exists('experimentValue', $data) => self::withExperimentValue(ExperimentValue::fromArray($data['experimentValue'])),
