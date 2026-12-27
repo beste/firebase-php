@@ -608,6 +608,42 @@ final class RemoteConfigTest extends TestCase
         $this->assertSame('2026-01-01T00:00:00+00:00', $version->updatedAt()->format(DateTimeImmutable::ATOM));
     }
 
+    public function testRedirectsAreNotFollowedAndFailWithoutLeakingPayloads(): void
+    {
+        $requestSentinel = 'secret-redirect-request-sentinel';
+        $responseSentinel = 'secret-redirect-response-sentinel';
+
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(307, ['Location' => 'https://attacker.example/steal'], $responseSentinel),
+            new Response(200, ['ETag' => 'etag-1'], '{}'),
+        ]));
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+
+        $remoteConfig = new RemoteConfig(
+            new ApiClient('project-id', new Client(['handler' => $stack]), new RemoteConfigApiExceptionConverter()),
+        );
+
+        $template = Template::new()->withParameter(Parameter::named('secret_flag', $requestSentinel));
+
+        try {
+            $remoteConfig->publish($template);
+            $this->fail('Expected RemoteConfigError on 307 redirect.');
+        } catch (RemoteConfigError $e) {
+            $this->assertSame(307, $e->getCode());
+            $this->assertNull($e->getPrevious());
+            $this->assertCount(1, $requests);
+            $dumped = $e->getMessage()."\n".print_r($e->getTrace(), true);
+            $this->assertStringNotContainsString($requestSentinel, $dumped);
+            $this->assertStringNotContainsString($responseSentinel, $dumped);
+        }
+    }
+
     private function templateResponse(string $versionNumber, ?string $rollbackSource = null): string
     {
         $version = [

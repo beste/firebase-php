@@ -166,6 +166,7 @@ final readonly class ApiClient
      */
     private function requestApi(string $method, string $uri, #[SensitiveParameter] array $options = []): ResponseInterface
     {
+        $options['allow_redirects'] = false;
         $options['decode_content'] = 'gzip';
         $options['http_errors'] = false;
 
