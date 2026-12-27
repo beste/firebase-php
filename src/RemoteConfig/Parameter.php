@@ -6,7 +6,6 @@ namespace Kreait\Firebase\RemoteConfig;
 
 use JsonSerializable;
 
-use function is_bool;
 use function is_string;
 
 /**
@@ -56,12 +55,21 @@ readonly class Parameter implements JsonSerializable
      */
     private static function mapDefaultValue(array|string|bool|null $defaultValue): ?ParameterValue
     {
-        return match (true) {
-            $defaultValue === null => null,
-            is_string($defaultValue) => ParameterValue::withValue($defaultValue),
-            is_bool($defaultValue) => ParameterValue::inAppDefault(),
-            default => ParameterValue::fromArray($defaultValue),
-        };
+        if ($defaultValue === null || $defaultValue === false) {
+            return null;
+        }
+
+        if ($defaultValue === true) {
+            return ParameterValue::inAppDefault();
+        }
+
+        if (is_string($defaultValue)) {
+            return ParameterValue::withValue($defaultValue);
+        }
+
+        $value = ParameterValue::fromArray($defaultValue);
+
+        return $value->toArray() !== [] ? $value : null;
     }
 
     /**

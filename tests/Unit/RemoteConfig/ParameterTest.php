@@ -57,4 +57,31 @@ final class ParameterTest extends TestCase
             ],
         ], $rollout->toArray());
     }
+
+    public function testFalseInAppDefaultIsNotCoercedToTrue(): void
+    {
+        $this->assertSame([], ParameterValue::fromArray(['useInAppDefault' => false])->toArray());
+        $this->assertSame(
+            ['personalizationValue' => ['personalizationId' => 'pid']],
+            ParameterValue::fromArray([
+                'useInAppDefault' => false,
+                'personalizationValue' => ['personalizationId' => 'pid'],
+            ])->toArray(),
+        );
+
+        $inAppDefaultParam = Parameter::named('flag', true);
+        $this->assertSame(['useInAppDefault' => true], $inAppDefaultParam->defaultValue()?->toArray());
+
+        $falseBoolParam = Parameter::named('flag', false);
+        $this->assertNull($falseBoolParam->defaultValue());
+        $this->assertArrayNotHasKey('defaultValue', $falseBoolParam->toArray());
+
+        $clearedParam = $inAppDefaultParam->withDefaultValue(false);
+        $this->assertNull($clearedParam->defaultValue());
+        $this->assertArrayNotHasKey('defaultValue', $clearedParam->toArray());
+
+        $falseArrayParam = Parameter::named('flag', ['useInAppDefault' => false]);
+        $this->assertNull($falseArrayParam->defaultValue());
+        $this->assertArrayNotHasKey('defaultValue', $falseArrayParam->toArray());
+    }
 }
