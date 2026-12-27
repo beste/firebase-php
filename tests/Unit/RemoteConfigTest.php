@@ -644,6 +644,94 @@ final class RemoteConfigTest extends TestCase
         }
     }
 
+    public function testGetVersionQueriesExactVersionWithSingleItemPage(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(200, [], Json::encode([
+                'versions' => [Json::decode($this->templateResponse('5'), true)['version']],
+                'nextPageToken' => 'page2',
+            ])),
+            new Response(200, [], Json::encode([
+                'versions' => [Json::decode($this->templateResponse('4'), true)['version']],
+                'nextPageToken' => 'page2',
+            ])),
+            new Response(200, [], Json::encode([
+                'versions' => [],
+            ])),
+        ]));
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+
+        $remoteConfig = new RemoteConfig(
+            new ApiClient('project-id', new Client(['handler' => $stack]), new RemoteConfigApiExceptionConverter()),
+        );
+
+        $found = $remoteConfig->getVersion(5);
+        $this->assertSame('5', (string) $found->versionNumber());
+
+        foreach ([6, 1] as $missingVersion) {
+            try {
+                $remoteConfig->getVersion($missingVersion);
+                $this->fail('Expected VersionNotFound when version '.$missingVersion.' does not exist.');
+            } catch (VersionNotFound) {
+                // Expected
+            }
+        }
+
+        $this->assertCount(3, $requests);
+
+        parse_str($requests[0]->getUri()->getQuery(), $foundQuery);
+        $this->assertSame(['endVersionNumber' => '5', 'pageSize' => '1'], $foundQuery);
+
+        parse_str($requests[1]->getUri()->getQuery(), $missingQuery);
+        $this->assertSame(['endVersionNumber' => '6', 'pageSize' => '1'], $missingQuery);
+
+        parse_str($requests[2]->getUri()->getQuery(), $emptyQuery);
+        $this->assertSame(['endVersionNumber' => '1', 'pageSize' => '1'], $emptyQuery);
+    }
+
+    public function testListVersionsRejectsRepeatedNextPageToken(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(200, [], Json::encode([
+                'versions' => [Json::decode($this->templateResponse('5'), true)['version']],
+                'nextPageToken' => 'tok-1',
+            ])),
+            new Response(200, [], Json::encode([
+                'versions' => [Json::decode($this->templateResponse('4'), true)['version']],
+                'nextPageToken' => 'tok-2',
+            ])),
+            new Response(200, [], Json::encode([
+                'versions' => [Json::decode($this->templateResponse('3'), true)['version']],
+                'nextPageToken' => 'tok-1',
+            ])),
+        ]));
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+
+        $remoteConfig = new RemoteConfig(
+            new ApiClient('project-id', new Client(['handler' => $stack]), new RemoteConfigApiExceptionConverter()),
+        );
+
+        try {
+            iterator_to_array($remoteConfig->listVersions());
+            $this->fail('Expected RemoteConfigError on repeated nextPageToken.');
+        } catch (RemoteConfigError $e) {
+            $this->assertCount(3, $requests);
+            $this->assertStringNotContainsString('tok-1', $e->getMessage());
+        }
+    }
+
     private function templateResponse(string $versionNumber, ?string $rollbackSource = null): string
     {
         $version = [
