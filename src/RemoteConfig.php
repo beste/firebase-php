@@ -74,8 +74,12 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
     public function getVersion(VersionNumber|int|string $versionNumber): Version
     {
         $versionNumber = $this->ensureVersionNumber($versionNumber);
+        $query = FindVersions::all()
+            ->upToVersion($versionNumber)
+            ->withPageSize(1)
+            ->withLimit(1);
 
-        foreach ($this->listVersions() as $version) {
+        foreach ($this->listVersions($query) as $version) {
             if ($version->versionNumber()->equalsTo($versionNumber)) {
                 return $version;
             }
@@ -97,6 +101,7 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
     public function listVersions(FindVersions|array|null $query = null): Traversable
     {
         $query = $query instanceof FindVersions ? $query : FindVersions::fromArray((array) $query);
+        $seenPageTokens = [];
         $pageToken = null;
         $count = 0;
         $limit = $query->limit();
@@ -130,6 +135,14 @@ final readonly class RemoteConfig implements Contract\RemoteConfig
             }
 
             $pageToken = $page['nextPageToken'];
+
+            if ($pageToken !== null && $pageToken !== '') {
+                if ($seenPageTokens[$pageToken] ?? false) {
+                    throw new RemoteConfigError('The Remote Config API returned a repeated nextPageToken.');
+                }
+
+                $seenPageTokens[$pageToken] = true;
+            }
         } while ($pageToken !== null && $pageToken !== '');
     }
 
