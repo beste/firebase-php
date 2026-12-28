@@ -13,13 +13,15 @@ use LogicException;
 use SensitiveParameter;
 use Throwable;
 
+use function array_key_exists;
 use function in_array;
+use function is_array;
+use function is_int;
+use function is_string;
 use function str_starts_with;
 
 /**
  * @internal
- *
- * @phpstan-import-type DecodedAppCheckTokenShape from DecodedAppCheckToken
  */
 final readonly class AppCheckTokenVerifier
 {
@@ -49,8 +51,6 @@ final readonly class AppCheckTokenVerifier
     {
         $decodedToken = $this->decodeJwt($token);
 
-        $this->verifyContent($decodedToken);
-
         $alreadyConsumed = null;
 
         if ($consume) {
@@ -76,32 +76,67 @@ final readonly class AppCheckTokenVerifier
     private function decodeJwt(#[SensitiveParameter] string $token): DecodedAppCheckToken
     {
         try {
-            /** @var DecodedAppCheckTokenShape $payload */
             $payload = (array) JWT::decode($token, $this->keySet);
         } catch (LogicException $e) {
-            throw new InvalidAppCheckToken(message: $e->getMessage(), previous: $e);
+            throw new InvalidAppCheckToken(message: $e->getMessage());
         } catch (Throwable $e) {
-            throw new FailedToVerifyAppCheckToken(message: $e->getMessage(), previous: $e);
+            throw new FailedToVerifyAppCheckToken(message: $e->getMessage());
         }
 
-        return DecodedAppCheckToken::fromArray($payload);
-    }
+        $exp = $payload['exp'] ?? null;
+        if (!is_int($exp)) {
+            throw new FailedToVerifyAppCheckToken('The App Check token must contain an integer "exp" claim.');
+        }
 
-    /**
-     * Verifies the content of a Firebase App Check JWT.
-     *
-     * @param DecodedAppCheckToken $token the decoded Firebase App Check token to verify
-     *
-     * @throws FailedToVerifyAppCheckToken if the token could not be verified
-     */
-    private function verifyContent(DecodedAppCheckToken $token): void
-    {
-        if (!in_array('projects/'.$this->projectId, $token->aud, true)) {
+        $iat = $payload['iat'] ?? null;
+        if (!is_int($iat)) {
+            throw new FailedToVerifyAppCheckToken('The App Check token must contain an integer "iat" claim.');
+        }
+
+        $sub = $payload['sub'] ?? null;
+        if (!is_string($sub) || $sub === '') {
+            throw new FailedToVerifyAppCheckToken('The App Check token must contain a non-empty "sub" claim.');
+        }
+
+        $iss = $payload['iss'] ?? null;
+        if (!is_string($iss) || !str_starts_with($iss, self::APP_CHECK_ISSUER_PREFIX)) {
+            throw new FailedToVerifyAppCheckToken('The provided App Check token has incorrect "iss" (issuer) claim.');
+        }
+
+        $aud = $payload['aud'] ?? null;
+        if (!is_array($aud)) {
             throw new FailedToVerifyAppCheckToken('The "aud" claim must include the project ID.');
         }
 
-        if (!str_starts_with($token->iss, self::APP_CHECK_ISSUER_PREFIX)) {
-            throw new FailedToVerifyAppCheckToken('The provided App Check token has incorrect "iss" (issuer) claim.');
+        $audiences = [];
+        foreach ($aud as $audience) {
+            if (!is_string($audience)) {
+                throw new FailedToVerifyAppCheckToken('The "aud" claim must be a list of strings.');
+            }
+
+            $audiences[] = $audience;
         }
+
+        if (!in_array('projects/'.$this->projectId, $audiences, true)) {
+            throw new FailedToVerifyAppCheckToken('The "aud" claim must include the project ID.');
+        }
+
+        $data = [
+            'aud' => $audiences,
+            'exp' => $exp,
+            'iat' => $iat,
+            'iss' => $iss,
+            'sub' => $sub,
+        ];
+
+        if (array_key_exists('app_id', $payload)) {
+            if (!is_string($payload['app_id']) || $payload['app_id'] === '') {
+                throw new FailedToVerifyAppCheckToken('The "app_id" claim must be a non-empty string.');
+            }
+
+            $data['app_id'] = $payload['app_id'];
+        }
+
+        return DecodedAppCheckToken::fromArray($data);
     }
 }
