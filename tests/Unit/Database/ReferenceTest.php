@@ -6,6 +6,8 @@ namespace Kreait\Firebase\Tests\Unit\Database;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\Uri;
 use Kreait\Firebase\Database;
@@ -20,6 +22,7 @@ use Kreait\Firebase\Exception\OutOfRangeException;
 use Kreait\Firebase\Http\ErrorResponseParser;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
 
 /**
  * @internal
@@ -175,5 +178,39 @@ final class ReferenceTest extends TestCase
 
         $this->expectException(DatabaseError::class);
         $database->getReference('items')->getValue();
+    }
+
+    public function testGetRejectsRedirectsEvenWhenClientAllowsRedirects(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $mock = new MockHandler([
+            new Response(302, ['Location' => 'https://other.firebaseio.com/items.json']),
+            new Response(200, [], '"redirected"'),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+        $database = new Database(
+            new Uri('https://project.firebaseio.com'),
+            new ApiClient(
+                new Client(['handler' => $stack]),
+                UrlBuilder::create('https://project.firebaseio.com'),
+                new DatabaseApiExceptionConverter(new ErrorResponseParser()),
+            ),
+        );
+
+        try {
+            $database->getReference('items')->getValue();
+            $this->fail('Expected DatabaseError on 302 redirect.');
+        } catch (DatabaseError $e) {
+            $this->assertSame(302, $e->getCode());
+        }
+
+        $this->assertCount(1, $requests);
+        $this->assertSame('GET', $requests[0]->getMethod());
     }
 }

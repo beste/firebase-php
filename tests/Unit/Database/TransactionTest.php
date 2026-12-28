@@ -171,6 +171,43 @@ final class TransactionTest extends TestCase
         });
     }
 
+    public function testSnapshotRejectsRedirectsEvenWhenClientAllowsRedirects(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $mock = new MockHandler([
+            new Response(302, ['Location' => 'https://other.firebaseio.com/item.json']),
+            new Response(200, ['ETag' => 'etag-1'], '"redirected"'),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+        $database = new Database(
+            new Uri('https://project.firebaseio.com'),
+            new ApiClient(
+                new Client(['handler' => $stack]),
+                UrlBuilder::create('https://project.firebaseio.com'),
+                new DatabaseApiExceptionConverter(new ErrorResponseParser()),
+            ),
+        );
+        $ref = $database->getReference('item');
+
+        try {
+            $database->runTransaction(static function (Transaction $transaction) use ($ref): void {
+                $transaction->snapshot($ref);
+            });
+            $this->fail('Expected DatabaseError on 302 redirect.');
+        } catch (DatabaseError $e) {
+            $this->assertSame(302, $e->getCode());
+        }
+
+        $this->assertCount(1, $requests);
+        $this->assertSame('GET', $requests[0]->getMethod());
+    }
+
     public function testSetAndRemoveRejectRedirectsEvenWhenClientAllowsRedirects(): void
     {
         foreach ([['PUT', 302], ['DELETE', 307]] as [$expectedMethod, $statusCode]) {

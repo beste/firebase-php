@@ -177,10 +177,7 @@ final readonly class ApiClient
 
         $request = new Request($method, $url);
         $options['http_errors'] = false;
-
-        if ($method !== 'GET') {
-            $options['allow_redirects'] = false;
-        }
+        $options['allow_redirects'] = false;
 
         try {
             $response = $this->client->send($request, $options);
