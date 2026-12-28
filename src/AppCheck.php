@@ -87,8 +87,10 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
 
         $tokens = [];
         $pageToken = '';
+        /** @var array<non-empty-string, true> $seenPageTokens */
+        $seenPageTokens = [];
 
-        do {
+        while (true) {
             $result = $this->client->listDebugTokens($appId, $pageToken);
 
             foreach ($result['debugTokens'] ?? [] as $data) {
@@ -100,7 +102,17 @@ final readonly class AppCheck implements Contract\AppCheck, AppCheckWithReplayPr
             if (!is_string($pageToken)) {
                 throw new AppCheckError('Expected API response field "nextPageToken" to be a string.');
             }
-        } while ($pageToken !== '');
+
+            if ($pageToken === '') {
+                break;
+            }
+
+            if ($seenPageTokens[$pageToken] ?? false) {
+                throw new AppCheckError('The App Check API returned a repeated nextPageToken.');
+            }
+
+            $seenPageTokens[$pageToken] = true;
+        }
 
         return $tokens;
     }
