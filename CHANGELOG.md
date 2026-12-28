@@ -28,6 +28,7 @@ Please update your remote URL if you have forked or cloned the repository.
 * Transactions update or clear the cached ETag after writes so follow-up writes on the same reference use the new ETag.
 * All Realtime Database requests disable HTTP redirects.
 * `orderByValue()` and `orderByChild()` sort mixed-type results using Firebase's type order.
+* `Reference::update()` encodes empty and integer-keyed arrays as JSON objects.
 
 ### Remote Config
 
