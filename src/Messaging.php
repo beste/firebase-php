@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Kreait\Firebase;
 
 use Beste\Json;
-use GuzzleHttp\Promise\Utils;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\Messaging\InvalidArgument;
+use Kreait\Firebase\Exception\Messaging\InvalidMessage;
 use Kreait\Firebase\Exception\Messaging\NotFound;
 use Kreait\Firebase\Exception\MessagingApiExceptionConverter;
 use Kreait\Firebase\Exception\MessagingException;
@@ -29,10 +29,10 @@ use Kreait\Firebase\Messaging\Topic;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use SensitiveParameter;
 use Throwable;
 
 use function array_key_exists;
-use function array_keys;
 use function array_map;
 
 /**
@@ -145,12 +145,12 @@ final readonly class Messaging implements Contract\Messaging
         ];
     }
 
-    public function subscribeToTopic(string|Topic $topic, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array
+    public function subscribeToTopic(string|Topic $topic, #[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array
     {
         return $this->subscribeToTopics([$topic], $registrationTokenOrTokens);
     }
 
-    public function subscribeToTopics(iterable $topics, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array
+    public function subscribeToTopics(iterable $topics, #[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array
     {
         $topicObjects = [];
 
@@ -163,12 +163,12 @@ final readonly class Messaging implements Contract\Messaging
         return $this->appInstanceApi->subscribeToTopics($topicObjects, $tokens);
     }
 
-    public function unsubscribeFromTopic(string|Topic $topic, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array
+    public function unsubscribeFromTopic(string|Topic $topic, #[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array
     {
         return $this->unsubscribeFromTopics([$topic], $registrationTokenOrTokens);
     }
 
-    public function unsubscribeFromTopics(array $topics, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array
+    public function unsubscribeFromTopics(array $topics, #[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array
     {
         $topics = array_map(
             static fn(Topic|string $topic): Topic => $topic instanceof Topic ? $topic : Topic::fromValue($topic),
@@ -180,40 +180,12 @@ final readonly class Messaging implements Contract\Messaging
         return $this->appInstanceApi->unsubscribeFromTopics($topics, $tokens);
     }
 
-    public function unsubscribeFromAllTopics(RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array
+    public function unsubscribeFromAllTopics(#[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array
     {
-        $tokens = RegistrationTokens::fromValue($registrationTokenOrTokens);
-
-        $promises = [];
-
-        foreach ($tokens as $token) {
-            $promises[$token->value()] = $this->appInstanceApi
-                ->getAppInstanceAsync($token)
-                ->then(function (AppInstance $appInstance) use ($token): array {
-                    $topics = [];
-
-                    foreach ($appInstance->topicSubscriptions() as $subscription) {
-                        $topics[] = $subscription->topic()->value();
-                    }
-
-                    return array_keys($this->unsubscribeFromTopics($topics, $token));
-                })
-                ->otherwise(static fn(Throwable $e): string => $e->getMessage())
-            ;
-        }
-
-        $responses = Utils::settle($promises)->wait();
-
-        $result = [];
-
-        foreach ($responses as $token => $response) {
-            $result[(string) $token] = $response['value'];
-        }
-
-        return $result;
+        return $this->appInstanceApi->unsubscribeFromAllTopics(RegistrationTokens::fromValue($registrationTokenOrTokens));
     }
 
-    public function getAppInstance(RegistrationToken|string $registrationToken): AppInstance
+    public function getAppInstance(#[SensitiveParameter] RegistrationToken|string $registrationToken): AppInstance
     {
         $token = $registrationToken instanceof RegistrationToken
             ? $registrationToken
@@ -223,7 +195,7 @@ final readonly class Messaging implements Contract\Messaging
             return $this->appInstanceApi->getAppInstance($token);
         } catch (NotFound $e) {
             throw NotFound::becauseTokenNotFound($token->value(), $e->errors());
-        } catch (MessagingException $e) {
+        } catch (InvalidMessage $e) {
             // The token is invalid
             throw new InvalidArgument(
                 message: "The registration token '{$token}' is invalid or not available",
