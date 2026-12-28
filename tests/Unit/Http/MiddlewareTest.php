@@ -13,6 +13,9 @@ use Kreait\Firebase\Http\Middleware;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
+use UnexpectedValueException;
+
+use function print_r;
 
 /**
  * @internal
@@ -66,5 +69,24 @@ final class MiddlewareTest extends TestCase
         $this->assertInstanceOf(RequestInterface::class, $secondRequest);
         $secondQuery = Query::parse($secondRequest->getUri()->getQuery());
         $this->assertSame(Json::encode(['claims' => ['uid' => 'second-user']]), $secondQuery['auth_variable_override'] ?? null);
+    }
+
+    public function testAddDatabaseAuthVariableOverrideDoesNotLeakClaimsOnEncodingFailure(): void
+    {
+        $secret = 'SECRET-AUTH-OVERRIDE-CLAIM';
+        $middleware = Middleware::addDatabaseAuthVariableOverride([
+            'uid' => $secret,
+            'invalid' => "\xB1\x31",
+        ]);
+        $handlerClosure = $middleware($this->handler);
+
+        try {
+            $handlerClosure(new Request('GET', 'https://example.com/items.json'));
+            $this->fail('Expected UnexpectedValueException to be thrown');
+        } catch (UnexpectedValueException $e) {
+            $this->assertNull($e->getPrevious());
+            $this->assertStringNotContainsString($secret, $e->getMessage());
+            $this->assertStringNotContainsString($secret, print_r($e->getTrace(), true));
+        }
     }
 }
