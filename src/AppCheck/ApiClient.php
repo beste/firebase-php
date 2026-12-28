@@ -190,6 +190,7 @@ final readonly class ApiClient
      */
     private function request(string $method, string $path, #[SensitiveParameter] array $options = []): ResponseInterface
     {
+        $options['allow_redirects'] = false;
         $options['http_errors'] = false;
 
         try {

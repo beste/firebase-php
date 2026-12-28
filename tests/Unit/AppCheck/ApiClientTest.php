@@ -237,7 +237,6 @@ final class ApiClientTest extends TestCase
                     'handler' => HandlerStack::create(new MockHandler([
                         new Response(307, ['Location' => 'https://example.com/other'], $responseSentinel),
                     ])),
-                    'allow_redirects' => false,
                     'base_uri' => 'https://firebaseappcheck.googleapis.com/v1/projects/project-id/',
                 ]),
                 $converter,
@@ -256,6 +255,34 @@ final class ApiClientTest extends TestCase
             if ($previous !== false) {
                 ini_set('zend.exception_ignore_args', $previous);
             }
+        }
+    }
+
+    public function testDoesNotFollowRedirectsOnRequests(): void
+    {
+        foreach ([307, 308] as $statusCode) {
+            $mock = new MockHandler([
+                new Response($statusCode, ['Location' => 'https://evil.example/capture'], '{"error":{"message":"Redirected"}}'),
+                new Response(200, [], '{"token":"should-not-be-reached","ttl":"3600s"}'),
+            ]);
+            $client = new ApiClient(
+                new Client([
+                    'handler' => HandlerStack::create($mock),
+                    'base_uri' => 'https://firebaseappcheck.googleapis.com/v1/projects/project-id/',
+                ]),
+                new AppCheckApiExceptionConverter(),
+            );
+
+            try {
+                $client->exchangeCustomToken('app-id', 'secret-custom-token');
+                $this->fail('Expected AppCheckError on HTTP '.$statusCode.' redirect.');
+            } catch (AppCheckError $e) {
+                $this->assertSame($statusCode, $e->getCode());
+                $this->assertSame('Redirected', $e->getMessage());
+            }
+
+            // The follow-up 200 response must remain unconsumed because the redirect was not followed.
+            $this->assertCount(1, $mock);
         }
     }
 }
