@@ -8,11 +8,21 @@ use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Valinor\Source;
 use PHPUnit\Framework\TestCase;
 
+use function print_r;
+
 final class SourceTest extends TestCase
 {
     public function testItSupportsJsonObjectStrings(): void
     {
         $this->assertSame(['foo' => 'bar'], Source::parse('{"foo": "bar"}'));
+    }
+
+    public function testItSupportsJsonStringsWithLeadingWhitespaceAndBom(): void
+    {
+        $this->assertSame(['foo' => 'bar'], Source::parse("  \n\t{\"foo\": \"bar\"}\n"));
+        $this->assertSame([['foo' => 'bar']], Source::parse(" \t[{\"foo\": \"bar\"}]"));
+        $this->assertSame(['foo' => 'bar'], Source::parse("\xEF\xBB\xBF{\"foo\": \"bar\"}"));
+        $this->assertSame(['foo' => 'bar'], Source::parse("\xEF\xBB\xBF  {\"foo\": \"bar\"}"));
     }
 
     public function testItSupportsJsonArrayStrings(): void
@@ -26,6 +36,40 @@ final class SourceTest extends TestCase
         $this->expectExceptionMessage('Invalid JSON source');
 
         Source::parse('{');
+    }
+
+    public function testItDoesNotLeakSensitiveInputOnInvalidLeadingWhitespaceJsonOrMultilineInput(): void
+    {
+        $secret = 'SECRET-PRIVATE-KEY-MARKER';
+
+        foreach ([
+            "  {\"private_key\": \"{$secret}\"",
+            "\xEF\xBB\xBF{\"private_key\": \"{$secret}\"",
+            "-----BEGIN PRIVATE KEY-----\n{$secret}\n-----END PRIVATE KEY-----",
+        ] as $input) {
+            try {
+                Source::parse($input);
+                $this->fail('Expected InvalidArgumentException to be thrown');
+            } catch (InvalidArgumentException $e) {
+                $this->assertNull($e->getPrevious());
+                $this->assertStringNotContainsString($secret, $e->getMessage());
+                $this->assertStringNotContainsString($secret, print_r($e->getTrace(), true));
+            }
+        }
+
+        foreach ([
+            "  {\"private_key\": \"{$secret}\"}",
+            "\xEF\xBB\xBF{\"private_key\": \"{$secret}\"}",
+        ] as $input) {
+            try {
+                Source::file($input);
+                $this->fail('Expected InvalidArgumentException to be thrown');
+            } catch (InvalidArgumentException $e) {
+                $this->assertNull($e->getPrevious());
+                $this->assertStringNotContainsString($secret, $e->getMessage());
+                $this->assertStringNotContainsString($secret, print_r($e->getTrace(), true));
+            }
+        }
     }
 
     public function testItSupportsJsonFiles(): void
