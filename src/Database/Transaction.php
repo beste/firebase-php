@@ -49,10 +49,12 @@ final class Transaction
         $etag = $this->etagFor($path, $reference);
 
         try {
-            $this->apiClient->setWithEtag($path, $value, $etag);
+            $newEtag = $this->apiClient->setWithEtag($path, $value, $etag);
         } catch (DatabaseException $e) {
             throw TransactionFailed::onReference($reference, $e);
         }
+
+        $this->updateEtag($path, $newEtag);
     }
 
     /**
@@ -65,10 +67,23 @@ final class Transaction
         $etag = $this->etagFor($path, $reference);
 
         try {
-            $this->apiClient->removeWithEtag($path, $etag);
+            $newEtag = $this->apiClient->removeWithEtag($path, $etag);
         } catch (DatabaseException $e) {
             throw TransactionFailed::onReference($reference, $e);
         }
+
+        $this->updateEtag($path, $newEtag);
+    }
+
+    private function updateEtag(string $path, ?string $etag): void
+    {
+        if ($etag !== null) {
+            $this->etags[$path] = $etag;
+
+            return;
+        }
+
+        unset($this->etags[$path]);
     }
 
     private function path(Reference $reference): string

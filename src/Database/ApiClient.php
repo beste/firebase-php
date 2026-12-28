@@ -80,22 +80,36 @@ final readonly class ApiClient
     /**
      * @throws DatabaseException
      */
-    public function setWithEtag(string $path, mixed $value, string $etag): void
+    public function setWithEtag(string $path, mixed $value, string $etag): ?string
     {
-        $this->requestApi('PUT', $path, [
-            'headers' => ['if-match' => $etag],
+        $response = $this->requestApi('PUT', $path, [
+            'headers' => [
+                'if-match' => $etag,
+                'X-Firebase-ETag' => 'true',
+            ],
             'json' => $value,
         ]);
+
+        $newEtag = $response->getHeaderLine('ETag');
+
+        return $newEtag !== '' ? $newEtag : null;
     }
 
     /**
      * @throws DatabaseException
      */
-    public function removeWithEtag(string $path, string $etag): void
+    public function removeWithEtag(string $path, string $etag): ?string
     {
-        $this->requestApi('DELETE', $path, [
-            'headers' => ['if-match' => $etag],
+        $response = $this->requestApi('DELETE', $path, [
+            'headers' => [
+                'if-match' => $etag,
+                'X-Firebase-ETag' => 'true',
+            ],
         ]);
+
+        $newEtag = $response->getHeaderLine('ETag');
+
+        return $newEtag !== '' ? $newEtag : null;
     }
 
     /**

@@ -89,9 +89,9 @@ final class TransactionTest extends TestCase
     {
         $this->mock->append(
             new Response(200, ['ETag' => 'etag-1'], '"old"'),
-            new Response(204),
+            new Response(204, ['ETag' => 'etag-2']),
             new Response(200, [], '<html>bad</html>'),
-            new Response(200, ['ETag' => 'etag-2'], '<html>bad</html>'),
+            new Response(200, ['ETag' => 'etag-3'], '<html>bad</html>'),
         );
 
         $ref = $this->database->getReference('item');
@@ -105,6 +105,69 @@ final class TransactionTest extends TestCase
         $this->expectException(DatabaseError::class);
         $this->database->runTransaction(static function (Transaction $transaction) use ($ref): void {
             $transaction->snapshot($ref);
+        });
+    }
+
+    public function testSubsequentWritesUseUpdatedEtagFromResponse(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $mock = new MockHandler([
+            new Response(200, ['ETag' => 'etag-1'], '"initial"'),
+            new Response(200, ['ETag' => 'etag-2'], '"first"'),
+            new Response(200, ['ETag' => 'etag-3'], '"second"'),
+            new Response(200, ['ETag' => 'null_etag'], 'null'),
+            new Response(200, ['ETag' => 'etag-4'], '"recreated"'),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+        $database = new Database(
+            new Uri('https://project.firebaseio.com'),
+            new ApiClient(
+                new Client(['handler' => $stack]),
+                UrlBuilder::create('https://project.firebaseio.com'),
+                new DatabaseApiExceptionConverter(new ErrorResponseParser()),
+            ),
+        );
+        $ref = $database->getReference('item');
+
+        $database->runTransaction(static function (Transaction $transaction) use ($ref): void {
+            $transaction->snapshot($ref);
+            $transaction->set($ref, 'first');
+            $transaction->set($ref, 'second');
+            $transaction->remove($ref);
+            $transaction->set($ref, 'recreated');
+        });
+
+        $this->assertCount(5, $requests);
+        $this->assertSame('etag-1', $requests[1]->getHeaderLine('if-match'));
+        $this->assertSame('true', $requests[1]->getHeaderLine('X-Firebase-ETag'));
+        $this->assertSame('etag-2', $requests[2]->getHeaderLine('if-match'));
+        $this->assertSame('true', $requests[2]->getHeaderLine('X-Firebase-ETag'));
+        $this->assertSame('etag-3', $requests[3]->getHeaderLine('if-match'));
+        $this->assertSame('true', $requests[3]->getHeaderLine('X-Firebase-ETag'));
+        $this->assertSame('null_etag', $requests[4]->getHeaderLine('if-match'));
+        $this->assertSame('true', $requests[4]->getHeaderLine('X-Firebase-ETag'));
+    }
+
+    public function testSuccessfulWriteWithoutResponseEtagClearsStaleEtag(): void
+    {
+        $this->mock->append(
+            new Response(200, ['ETag' => 'etag-1'], '"initial"'),
+            new Response(200, [], '"updated"'),
+        );
+        $ref = $this->database->getReference('item');
+
+        $this->expectException(ReferenceHasNotBeenSnapshotted::class);
+
+        $this->database->runTransaction(static function (Transaction $transaction) use ($ref): void {
+            $transaction->snapshot($ref);
+            $transaction->set($ref, 'updated');
+            $transaction->set($ref, 'second');
         });
     }
 
@@ -199,8 +262,8 @@ final class TransactionTest extends TestCase
         $requests = [];
         $mock = new MockHandler([
             new Response(200, ['ETag' => 'etag-1'], '"old"'),
-            new Response(200, [], '"new"'),
-            new Response(200, [], 'null'),
+            new Response(200, ['ETag' => 'etag-2'], '"new"'),
+            new Response(200, ['ETag' => 'null_etag'], 'null'),
         ]);
         $stack = HandlerStack::create($mock);
         $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
