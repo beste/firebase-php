@@ -15,7 +15,10 @@ use function is_array;
 use function is_int;
 use function is_iterable;
 use function iterator_to_array;
+use function ltrim;
+use function preg_match;
 use function str_starts_with;
+use function substr;
 
 /**
  * @internal
@@ -37,8 +40,10 @@ final class Source
             return iterator_to_array($value);
         }
 
-        if (str_starts_with($value, '{') || str_starts_with($value, '[')) {
-            return self::json($value);
+        $trimmed = self::trimJsonPrefix($value);
+
+        if (self::looksLikeJson($trimmed)) {
+            return self::json($trimmed);
         }
 
         return self::file($value);
@@ -47,14 +52,21 @@ final class Source
     /**
      * @return array<mixed>
      */
-    public static function file(string $value): array
+    public static function file(#[SensitiveParameter] string $value): array
     {
+        if ($value === '' || preg_match('/[\0\r\n]/', $value) === 1) {
+            throw new InvalidArgumentException('Unable to open source file: invalid path');
+        }
+
+        if (self::looksLikeJson(self::trimJsonPrefix($value))) {
+            throw new InvalidArgumentException('Unable to open source file: invalid path');
+        }
+
         try {
             $file = new SplFileObject($value);
         } catch (Throwable $e) {
             throw new InvalidArgumentException(
-                message: "Unable to open `$value`: {$e->getMessage()}",
-                previous: $e,
+                message: "Unable to open `{$value}`: {$e->getMessage()}",
             );
         }
 
@@ -75,7 +87,7 @@ final class Source
             throw new InvalidArgumentException("Unable to read `$pathName`");
         }
 
-        return self::json($content);
+        return self::json(self::trimJsonPrefix($content));
     }
 
     /**
@@ -94,5 +106,21 @@ final class Source
         }
 
         return $decoded;
+    }
+
+    private static function trimJsonPrefix(#[SensitiveParameter] string $value): string
+    {
+        $value = ltrim($value, " \t\n\r\f\v");
+
+        if (str_starts_with($value, "\xEF\xBB\xBF")) {
+            $value = ltrim(substr($value, 3), " \t\n\r\f\v");
+        }
+
+        return $value;
+    }
+
+    private static function looksLikeJson(#[SensitiveParameter] string $trimmed): bool
+    {
+        return str_starts_with($trimmed, '{') || str_starts_with($trimmed, '[');
     }
 }
