@@ -26,6 +26,7 @@ Please update your remote URL if you have forked or cloned the repository.
 * Snapshot lookups and `orderByChild()` interpret paths literally, including hyphenated and numeric keys.
   The SDK no longer requires `mtdowling/jmespath.php`. Require it directly if your application uses it.
 * Transactions update or clear the cached ETag after writes so follow-up writes on the same reference use the new ETag.
+* All Realtime Database requests disable HTTP redirects.
 
 ### Remote Config
 
