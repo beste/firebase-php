@@ -27,14 +27,11 @@ use Kreait\Firebase\Exception\InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
-use SensitiveParameterValue;
 use Throwable;
 
 use function count;
 use function ini_get;
 use function ini_set;
-use function is_array;
-use function is_string;
 use function parse_str;
 
 /**
@@ -42,6 +39,8 @@ use function parse_str;
  */
 final class DebugTokensTest extends TestCase
 {
+    use AssertsRedactedTraces;
+
     private const string APP_ID = '1:123456789:ios:abcdef';
 
     private const string TOKEN_NAME = 'projects/123456789/apps/1:123456789:ios:abcdef/debugTokens/token-id';
@@ -162,6 +161,64 @@ final class DebugTokensTest extends TestCase
         $this->mock->append(new Response(200, [], '{}'));
 
         $this->assertSame([], $this->appCheck->listDebugTokens(self::APP_ID));
+    }
+
+    public function testListDebugTokensRejectsRepeatedNextPageToken(): void
+    {
+        $this->mock->append(
+            new Response(200, [], Json::encode([
+                'debugTokens' => [['name' => self::TOKEN_NAME, 'displayName' => 'First']],
+                'nextPageToken' => 'page-2',
+            ])),
+            new Response(200, [], Json::encode([
+                'debugTokens' => [['name' => self::TOKEN_NAME.'2', 'displayName' => 'Second']],
+                'nextPageToken' => 'page-2',
+            ])),
+            new Response(200, [], Json::encode([
+                'debugTokens' => [['name' => self::TOKEN_NAME.'3', 'displayName' => 'Unreachable']],
+            ])),
+        );
+
+        try {
+            $this->appCheck->listDebugTokens(self::APP_ID);
+            $this->fail('Expected AppCheckError on repeated nextPageToken.');
+        } catch (AppCheckError $e) {
+            $this->assertSame('The App Check API returned a repeated nextPageToken.', $e->getMessage());
+        }
+
+        $this->assertCount(2, $this->requests);
+        $this->assertCount(1, $this->mock);
+    }
+
+    public function testListDebugTokensRejectsCyclicNextPageTokens(): void
+    {
+        $this->mock->append(
+            new Response(200, [], Json::encode([
+                'debugTokens' => [['name' => self::TOKEN_NAME, 'displayName' => 'First']],
+                'nextPageToken' => 'page-2',
+            ])),
+            new Response(200, [], Json::encode([
+                'debugTokens' => [['name' => self::TOKEN_NAME.'2', 'displayName' => 'Second']],
+                'nextPageToken' => 'page-3',
+            ])),
+            new Response(200, [], Json::encode([
+                'debugTokens' => [['name' => self::TOKEN_NAME.'3', 'displayName' => 'Third']],
+                'nextPageToken' => 'page-2',
+            ])),
+            new Response(200, [], Json::encode([
+                'debugTokens' => [['name' => self::TOKEN_NAME.'4', 'displayName' => 'Unreachable']],
+            ])),
+        );
+
+        try {
+            $this->appCheck->listDebugTokens(self::APP_ID);
+            $this->fail('Expected AppCheckError on cyclic nextPageToken.');
+        } catch (AppCheckError $e) {
+            $this->assertSame('The App Check API returned a repeated nextPageToken.', $e->getMessage());
+        }
+
+        $this->assertCount(3, $this->requests);
+        $this->assertCount(1, $this->mock);
     }
 
     public function testRejectsMalformedDebugTokenAndPaginationPayloads(): void
@@ -287,30 +344,6 @@ final class DebugTokensTest extends TestCase
         }
 
         $this->assertCount(0, $this->mock);
-    }
-
-    /**
-     * @param array<mixed> $trace
-     */
-    private function assertTraceDoesNotContainSecret(array $trace, string $secret, bool &$sawRedactedArg): void
-    {
-        foreach ($trace as $value) {
-            if ($value instanceof SensitiveParameterValue) {
-                $sawRedactedArg = true;
-
-                continue;
-            }
-
-            if (is_string($value)) {
-                $this->assertStringNotContainsString($secret, $value);
-
-                continue;
-            }
-
-            if (is_array($value)) {
-                $this->assertTraceDoesNotContainSecret($value, $secret, $sawRedactedArg);
-            }
-        }
     }
 
     public function testUpdateDebugToken(): void
