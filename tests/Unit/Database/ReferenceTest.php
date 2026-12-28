@@ -13,9 +13,11 @@ use GuzzleHttp\Psr7\Uri;
 use Kreait\Firebase\Database;
 use Kreait\Firebase\Database\ApiClient;
 use Kreait\Firebase\Database\Reference;
+use Kreait\Firebase\Database\RuleSet;
 use Kreait\Firebase\Database\Transaction;
 use Kreait\Firebase\Database\UrlBuilder;
 use Kreait\Firebase\Exception\Database\DatabaseError;
+use Kreait\Firebase\Exception\Database\PermissionDenied;
 use Kreait\Firebase\Exception\DatabaseApiExceptionConverter;
 use Kreait\Firebase\Exception\InvalidArgumentException;
 use Kreait\Firebase\Exception\OutOfRangeException;
@@ -246,5 +248,48 @@ final class ReferenceTest extends TestCase
         $this->assertSame('{}', (string) $requests[0]->getBody());
         $this->assertSame('PATCH', $requests[1]->getMethod());
         $this->assertSame('{"0":"first","1":"second"}', (string) $requests[1]->getBody());
+    }
+
+    public function testSetAndUpdateRulesIgnoreDiscardedResponseBodyAndStillRejectNon2xx(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $mock = new MockHandler([
+            new Response(204),
+            new Response(200, [], '<html>not json</html>'),
+            new Response(500, [], '{"error":"Internal error"}'),
+            new Response(403, [], '{"error":"Permission denied"}'),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+        $database = new Database(
+            new Uri('https://project.firebaseio.com'),
+            new ApiClient(
+                new Client(['handler' => $stack]),
+                UrlBuilder::create('https://project.firebaseio.com'),
+                new DatabaseApiExceptionConverter(new ErrorResponseParser()),
+            ),
+        );
+
+        $ref = $database->getReference('items');
+        $ref->set(['a' => 1]);
+        $database->updateRules(RuleSet::private());
+
+        $this->assertSame('PUT', $requests[0]->getMethod());
+        $this->assertSame('{"a":1}', (string) $requests[0]->getBody());
+
+        try {
+            $ref->set(['a' => 2]);
+            $this->fail('Expected DatabaseError on 500 response.');
+        } catch (DatabaseError $e) {
+            $this->assertSame(500, $e->getCode());
+        }
+
+        $this->expectException(PermissionDenied::class);
+        $database->updateRules(RuleSet::private());
     }
 }

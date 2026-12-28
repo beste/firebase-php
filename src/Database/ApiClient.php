@@ -70,11 +70,9 @@ final readonly class ApiClient
     /**
      * @throws DatabaseException
      */
-    public function set(string $path, mixed $value): mixed
+    public function set(string $path, mixed $value): void
     {
-        $response = $this->requestApi('PUT', $path, ['json' => $value]);
-
-        return $this->decodeResponse($response);
+        $this->requestApi('PUT', $path, ['json' => $value]);
     }
 
     /**
@@ -115,16 +113,14 @@ final readonly class ApiClient
     /**
      * @throws DatabaseException
      */
-    public function updateRules(string $path, RuleSet $ruleSet): mixed
+    public function updateRules(string $path, RuleSet $ruleSet): void
     {
         $rules = $ruleSet->getRules();
         $encodedRules = Json::encode(Util::jsonObject($rules));
 
-        $response = $this->requestApi('PUT', $path, [
+        $this->requestApi('PUT', $path, [
             'body' => $encodedRules,
         ]);
-
-        return $this->decodeResponse($response);
     }
 
     /**
