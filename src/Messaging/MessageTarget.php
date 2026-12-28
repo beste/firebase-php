@@ -6,7 +6,7 @@ namespace Kreait\Firebase\Messaging;
 
 use Kreait\Firebase\Exception\InvalidArgumentException;
 
-use function mb_strtolower;
+use function strtolower;
 
 final readonly class MessageTarget
 {
@@ -45,7 +45,7 @@ final readonly class MessageTarget
      */
     public static function with(string $type, string $value): self
     {
-        $targetType = mb_strtolower($type);
+        $targetType = strtolower($type);
 
         $targetValue = match ($targetType) {
             self::CONDITION => Condition::fromValue($value)->value(),

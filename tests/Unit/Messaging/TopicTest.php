@@ -33,6 +33,8 @@ final class TopicTest extends TestCase
      */
     public static function valueProvider(): Iterator
     {
+        yield 'topics prefix' => ['news', '/topics/news'];
+        yield 'percent' => ['a%', 'a%'];
         yield 'no slashes' => ['foo', 'foo'];
         yield 'leading slash' => ['foo', '/foo'];
         yield 'trailing slash' => ['foo', 'foo/'];
@@ -44,6 +46,9 @@ final class TopicTest extends TestCase
      */
     public static function invalidValueProvider(): Iterator
     {
+        yield 'leading space' => [' news'];
+        yield 'middle space' => ['bad name'];
+        yield 'trailing space' => ['news '];
         yield '$' => ['$'];
         yield 'ä' => ['ä'];
         yield 'é' => ['é'];

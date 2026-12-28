@@ -9,7 +9,6 @@ use Iterator;
 use Kreait\Firebase\Exception\Messaging\InvalidArgument;
 use Kreait\Firebase\Messaging\AndroidConfig;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -68,17 +67,18 @@ final class AndroidConfigTest extends TestCase
     /**
      * @param non-negative-int|non-empty-string|null $ttl
      */
-    #[DoesNotPerformAssertions]
     #[DataProvider('validTtlValues')]
-    public function testItAcceptsValidTTLs(int|string|null $ttl): void
+    public function testItAcceptsValidTTLs(int|string|null $ttl, ?string $expectedTtl): void
     {
-        AndroidConfig::fromArray([
+        $config = AndroidConfig::fromArray([
             'ttl' => $ttl,
         ]);
+
+        $this->assertSame($expectedTtl, $config->jsonSerialize()['ttl'] ?? null);
     }
 
     #[DataProvider('invalidTtlValues')]
-    public function testItRejectsInvalidTTLs(int|string $ttl): void
+    public function testItRejectsInvalidTTLs(mixed $ttl): void
     {
         $this->expectException(InvalidArgument::class);
 
@@ -106,21 +106,23 @@ final class AndroidConfigTest extends TestCase
     }
 
     /**
-     * @return Iterator<(array<non-negative-int> | array<null> | array<non-empty-string>)>
+     * @return Iterator<string, array{non-negative-int|non-empty-string|null, ?string}>
      */
     public static function validTtlValues(): Iterator
     {
-        yield 'positive int' => [1];
-        yield 'positive numeric string' => ['1'];
-        yield 'expected string' => ['1s'];
-        yield 'zero' => [0];
-        yield 'zero string' => ['0'];
-        yield 'zero string with suffix' => ['0s'];
-        yield 'null (#719)' => [null];
+        yield 'positive int' => [1, '1s'];
+        yield 'positive numeric string' => ['1', '1s'];
+        yield 'trimmed numeric string' => [' 1 ', '1s'];
+        yield 'expected string' => ['1s', '1s'];
+        yield 'trimmed expected string' => [' 1s ', '1s'];
+        yield 'zero' => [0, '0s'];
+        yield 'zero string' => ['0', '0s'];
+        yield 'zero string with suffix' => ['0s', '0s'];
+        yield 'null (#719)' => [null, null];
     }
 
     /**
-     * @return Iterator<(array<int, int> | array<int, string>)>
+     * @return Iterator<string, array{mixed}>
      */
     public static function invalidTtlValues(): Iterator
     {
@@ -129,5 +131,9 @@ final class AndroidConfigTest extends TestCase
         yield 'negative int' => [-1];
         yield 'negative string' => ['-1'];
         yield 'negative string with suffix' => ['-1s'];
+        yield 'decimal string' => ['0.5'];
+        yield 'scientific notation string' => ['1e30'];
+        yield 'float' => [1.5];
+        yield 'bool' => [true];
     }
 }

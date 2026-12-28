@@ -150,41 +150,44 @@ final class WebPushConfig implements JsonSerializable
     public function jsonSerialize(): array
     {
         // @phpstan-ignore notIdentical.alwaysTrue
-        return array_filter($this->config, static fn(array $value): bool => $value !== null);
+        return array_filter($this->config, static fn(mixed $value): bool => $value !== null);
     }
 
     /**
-     * @param WebPushHeadersShape|array{Urgency: string|null} $headers
+     * @param array<array-key, mixed> $headers
      *
      * @return WebPushHeadersShape
      */
     private static function ensureValidHeaders(array $headers): array
     {
         if (array_key_exists('TTL', $headers)) {
-            if (is_int($headers['TTL'])) {
-                $headers['TTL'] = (string) $headers['TTL'];
-            }
+            $ttl = $headers['TTL'];
 
-            if (is_string($headers['TTL']) && (preg_match('/^[1-9]\d*$/', $headers['TTL']) !== 1)) {
-                throw new InvalidArgument('The TTL in the WebPushConfig must must be a positive int');
-            }
-
-            if ($headers['TTL'] === null) {
+            if ($ttl === null) {
                 unset($headers['TTL']);
+            } elseif (is_int($ttl)) {
+                if ($ttl <= 0) {
+                    throw new InvalidArgument('The TTL in the WebPushConfig must be a positive int');
+                }
+
+                $headers['TTL'] = (string) $ttl;
+            } elseif (is_string($ttl)) {
+                if (preg_match('/^[1-9]\d*\z/', $ttl) !== 1) {
+                    throw new InvalidArgument('The TTL in the WebPushConfig must be a positive int');
+                }
+            } else {
+                throw new InvalidArgument('The TTL in the WebPushConfig must be a positive int');
             }
         }
 
-        if (!array_key_exists('Urgency', $headers)) {
-            return $headers;
+        if (array_key_exists('Urgency', $headers) && !in_array($headers['Urgency'], self::VALID_URGENCIES, true)) {
+            throw new InvalidArgument(sprintf(
+                'The Urgency in the WebPushConfig header must be one of %s',
+                implode(',', self::VALID_URGENCIES),
+            ));
         }
 
-        if (in_array($headers['Urgency'], self::VALID_URGENCIES, true)) {
-            return $headers;
-        }
-
-        throw new InvalidArgument(sprintf(
-            'The Urgency in the WebPushConfig header must must be one of %s',
-            implode(',', self::VALID_URGENCIES),
-        ));
+        /** @var WebPushHeadersShape $headers */
+        return $headers;
     }
 }
