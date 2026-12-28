@@ -27,6 +27,7 @@ use Throwable;
 
 use function ctype_digit;
 use function filter_var;
+use function in_array;
 use function is_array;
 use function is_numeric;
 use function ltrim;
@@ -69,6 +70,17 @@ final readonly class MessagingApiExceptionConverter
 
     public function convertResponse(#[SensitiveParameter] ResponseInterface $response, #[SensitiveParameter] ?Throwable $previous = null): MessagingException
     {
+        return ($this->prepareResponseException($response, $previous))();
+    }
+
+    /**
+     * Parses a failed HTTP response eagerly (capturing the current clock for relative
+     * Retry-After deadlines) and returns a factory that instantiates the exception later.
+     *
+     * @return callable(): MessagingException
+     */
+    public function prepareResponseException(#[SensitiveParameter] ResponseInterface $response, #[SensitiveParameter] ?Throwable $previous = null): callable
+    {
         $code = $response->getStatusCode();
 
         if ($code < StatusCode::STATUS_BAD_REQUEST) {
@@ -82,35 +94,40 @@ final readonly class MessagingApiExceptionConverter
             // See https://github.com/beste/firebase-php/issues/988
             $retryAfter = $this->getRetryAfter($response) ?? $this->clock->now()->add(new DateInterval('PT30S'));
 
-            return (new ServerUnavailable('The server encountered a temporary error and could not complete your request.', previous: $previous))
+            return static fn(): MessagingException => (new ServerUnavailable('The server encountered a temporary error and could not complete your request.', previous: $previous))
                 ->withErrors($errors)
                 ->withRetryAfter($retryAfter);
         }
 
-        $convertedError = match ($code) {
-            StatusCode::STATUS_BAD_REQUEST => new InvalidMessage($message, previous: $previous),
-            StatusCode::STATUS_UNAUTHORIZED => new AuthenticationError($message, previous: $previous),
-            StatusCode::STATUS_FORBIDDEN => $this->isSenderIdMismatch($errors, $message)
-                ? new SenderIdMismatch($message, previous: $previous)
-                : new AuthenticationError($message, previous: $previous),
-            StatusCode::STATUS_NOT_FOUND => new NotFound($message, previous: $previous),
-            StatusCode::STATUS_TOO_MANY_REQUESTS => new QuotaExceeded($message, previous: $previous),
-            StatusCode::STATUS_INTERNAL_SERVER_ERROR => new ServerError($message, previous: $previous),
-            StatusCode::STATUS_BAD_GATEWAY, StatusCode::STATUS_SERVICE_UNAVAILABLE => new ServerUnavailable($message, previous: $previous),
-            default => new MessagingError($message, $code, $previous),
-        };
+        $isSenderIdMismatch = $code === StatusCode::STATUS_FORBIDDEN && $this->isSenderIdMismatch($errors, $message);
+        $retryAfter = in_array($code, [
+            StatusCode::STATUS_TOO_MANY_REQUESTS,
+            StatusCode::STATUS_BAD_GATEWAY,
+            StatusCode::STATUS_SERVICE_UNAVAILABLE,
+        ], true) ? $this->getRetryAfter($response) : null;
 
-        $convertedError = $convertedError->withErrors($errors);
+        return static function () use ($code, $message, $errors, $previous, $isSenderIdMismatch, $retryAfter): MessagingException {
+            $convertedError = match ($code) {
+                StatusCode::STATUS_BAD_REQUEST => new InvalidMessage($message, previous: $previous),
+                StatusCode::STATUS_UNAUTHORIZED => new AuthenticationError($message, previous: $previous),
+                StatusCode::STATUS_FORBIDDEN => $isSenderIdMismatch
+                    ? new SenderIdMismatch($message, previous: $previous)
+                    : new AuthenticationError($message, previous: $previous),
+                StatusCode::STATUS_NOT_FOUND => new NotFound($message, previous: $previous),
+                StatusCode::STATUS_TOO_MANY_REQUESTS => new QuotaExceeded($message, previous: $previous),
+                StatusCode::STATUS_INTERNAL_SERVER_ERROR => new ServerError($message, previous: $previous),
+                StatusCode::STATUS_BAD_GATEWAY, StatusCode::STATUS_SERVICE_UNAVAILABLE => new ServerUnavailable($message, previous: $previous),
+                default => new MessagingError($message, $code, $previous),
+            };
 
-        if ($convertedError instanceof QuotaExceeded || $convertedError instanceof ServerUnavailable) {
-            $retryAfter = $this->getRetryAfter($response);
+            $convertedError = $convertedError->withErrors($errors);
 
-            if ($retryAfter instanceof DateTimeImmutable) {
+            if (($convertedError instanceof QuotaExceeded || $convertedError instanceof ServerUnavailable) && $retryAfter instanceof DateTimeImmutable) {
                 $convertedError = $convertedError->withRetryAfter($retryAfter);
             }
-        }
 
-        return $convertedError;
+            return $convertedError;
+        };
     }
 
     private function convertGuzzleRequestException(#[SensitiveParameter] RequestException $e): MessagingException

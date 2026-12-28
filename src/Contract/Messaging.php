@@ -29,7 +29,7 @@ interface Messaging
      *
      * @return array<array-key, mixed>
      */
-    public function send(Message|array $message, bool $validateOnly = false): array;
+    public function send(#[SensitiveParameter] Message|array $message, bool $validateOnly = false): array;
 
     /**
      * @param Message|array<mixed> $message
@@ -39,7 +39,7 @@ interface Messaging
      * @throws MessagingException if the API request failed
      * @throws FirebaseException if something very unexpected happened (never :))
      */
-    public function sendMulticast(Message|array $message, RegistrationTokens|RegistrationToken|array|string $registrationTokens, bool $validateOnly = false): MulticastSendReport;
+    public function sendMulticast(#[SensitiveParameter] Message|array $message, #[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokens, bool $validateOnly = false): MulticastSendReport;
 
     /**
      * @param list<Message|array<mixed>>|Messages $messages
@@ -48,7 +48,7 @@ interface Messaging
      * @throws MessagingException if the API request failed
      * @throws FirebaseException if something very unexpected happened (never :))
      */
-    public function sendAll(array|Messages $messages, bool $validateOnly = false): MulticastSendReport;
+    public function sendAll(#[SensitiveParameter] array|Messages $messages, bool $validateOnly = false): MulticastSendReport;
 
     /**
      * @param Message|array<mixed> $message
@@ -60,9 +60,12 @@ interface Messaging
      *
      * @return array<non-empty-string, mixed>
      */
-    public function validate(Message|array $message): array;
+    public function validate(#[SensitiveParameter] Message|array $message): array;
 
     /**
+     * Inconclusive checks, such as connection failures, are omitted from all three lists.
+     * Use sendMulticast([], $tokens, validateOnly: true) for the full report.
+     *
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
      * @throws MessagingException
@@ -74,7 +77,7 @@ interface Messaging
      *     invalid: list<non-empty-string>
      * }
      */
-    public function validateRegistrationTokens(RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
+    public function validateRegistrationTokens(#[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
 
     /**
      * @param Topic|non-empty-string $topic
