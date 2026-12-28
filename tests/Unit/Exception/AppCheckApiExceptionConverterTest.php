@@ -44,7 +44,10 @@ final class AppCheckApiExceptionConverterTest extends TestCase
             $this->createStub(RequestInterface::class),
         );
 
-        $this->assertInstanceOf(ApiConnectionFailed::class, $this->converter->convertException($connectException));
+        $converted = $this->converter->convertException($connectException);
+
+        $this->assertInstanceOf(ApiConnectionFailed::class, $converted);
+        $this->assertNull($converted->getPrevious());
     }
 
     /**
@@ -56,6 +59,7 @@ final class AppCheckApiExceptionConverterTest extends TestCase
         $converted = $this->converter->convertException($e);
 
         $this->assertInstanceOf($expectedClass, $converted);
+        $this->assertNull($converted->getPrevious());
     }
 
     /**
@@ -64,6 +68,9 @@ final class AppCheckApiExceptionConverterTest extends TestCase
     public static function exceptions(): Iterator
     {
         yield 'connection error' => [new ConnectException('Connection Failed', new Request('GET', 'https://example.com')), ApiConnectionFailed::class];
+        yield 'request error without response' => [self::createResponseLessRequestException('Request Failed', 0), AppCheckError::class];
+        yield '401 without response' => [self::createResponseLessRequestException('Unauthenticated', 401), PermissionDenied::class];
+        yield '403 without response' => [self::createResponseLessRequestException('Unauthorized', 403), PermissionDenied::class];
         yield '401' => [self::createRequestException(401, 'Unauthenticated'), PermissionDenied::class];
         yield '403' => [self::createRequestException(403, 'Unauthorized'), PermissionDenied::class];
         yield 'runtime error' => [new RuntimeException('Something else'), AppCheckError::class];
@@ -86,5 +93,16 @@ final class AppCheckApiExceptionConverterTest extends TestCase
                 ],
             ])),
         );
+    }
+
+    private static function createResponseLessRequestException(string $message, int $code): RequestException
+    {
+        return new class($message, new Request('POST', 'https://example.com', [], '{"app_check_token":"secret-token"}'), $code) extends RequestException {
+            public function __construct(string $message, RequestInterface $request, int $code)
+            {
+                parent::__construct($message, $request);
+                $this->code = $code;
+            }
+        };
     }
 }
