@@ -16,6 +16,7 @@ use Kreait\Firebase\Messaging\MulticastSendReport;
 use Kreait\Firebase\Messaging\RegistrationToken;
 use Kreait\Firebase\Messaging\RegistrationTokens;
 use Kreait\Firebase\Messaging\Topic;
+use SensitiveParameter;
 
 interface Messaging
 {
@@ -79,40 +80,40 @@ interface Messaging
      * @param Topic|non-empty-string $topic
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
-     * @return array<string, array<string, string>>
+     * @return array<string, array<string, string>|string>
      */
-    public function subscribeToTopic(string|Topic $topic, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
+    public function subscribeToTopic(string|Topic $topic, #[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
 
     /**
      * @param iterable<non-empty-string|Topic> $topics
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
-     * @return array<string, array<string, string>>
+     * @return array<string, array<string, string>|string>
      */
-    public function subscribeToTopics(iterable $topics, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
+    public function subscribeToTopics(iterable $topics, #[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
 
     /**
      * @param Topic|non-empty-string $topic
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
-     * @return array<string, array<string, string>>
+     * @return array<string, array<string, string>|string>
      */
-    public function unsubscribeFromTopic(string|Topic $topic, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
+    public function unsubscribeFromTopic(string|Topic $topic, #[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
 
     /**
      * @param array<non-empty-string|Topic> $topics
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
-     * @return array<string, array<string, string>>
+     * @return array<string, array<string, string>|string>
      */
-    public function unsubscribeFromTopics(array $topics, RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
+    public function unsubscribeFromTopics(array $topics, #[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
 
     /**
      * @param RegistrationTokens|RegistrationToken|list<RegistrationToken|non-empty-string>|non-empty-string $registrationTokenOrTokens
      *
-     * @return array<string, array<string, string>>
+     * @return array<string, list<string>|string> Removed topics or an error message per token
      */
-    public function unsubscribeFromAllTopics(RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
+    public function unsubscribeFromAllTopics(#[SensitiveParameter] RegistrationTokens|RegistrationToken|array|string $registrationTokenOrTokens): array;
 
     /**
      * @see https://developers.google.com/instance-id/reference/server#results
@@ -122,5 +123,5 @@ interface Messaging
      * @throws InvalidArgument if the registration token is invalid
      * @throws MessagingException
      */
-    public function getAppInstance(RegistrationToken|string $registrationToken): AppInstance;
+    public function getAppInstance(#[SensitiveParameter] RegistrationToken|string $registrationToken): AppInstance;
 }
