@@ -23,7 +23,7 @@ final class MessageDataTest extends TestCase
      */
     #[DoesNotPerformAssertions]
     #[DataProvider('validData')]
-    public function itAcceptsValidData(array $data): void
+    public function testItAcceptsValidData(array $data): void
     {
         MessageData::fromArray($data);
     }
@@ -32,7 +32,7 @@ final class MessageDataTest extends TestCase
      * @param array<non-empty-string, string> $data
      */
     #[DataProvider('invalidData')]
-    public function itRejectsInvalidData(array $data): void
+    public function testItRejectsInvalidData(array $data): void
     {
         $this->expectException(InvalidArgumentException::class);
         MessageData::fromArray($data);
@@ -71,6 +71,9 @@ final class MessageDataTest extends TestCase
         ];
         yield 'reserved_key_from' => [
             ['from' => 'any'],
+        ];
+        yield 'reserved_key_from_uppercase' => [
+            ['FROM' => 'any'],
         ];
         // According to the docs, "notification" is reserved, but it's still accepted ¯\_(ツ)_/¯
         /*

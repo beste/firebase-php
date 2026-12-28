@@ -9,8 +9,9 @@ use Kreait\Firebase\Exception\Messaging\InvalidArgument;
 
 use function array_filter;
 use function is_int;
+use function is_string;
 use function preg_match;
-use function sprintf;
+use function trim;
 
 /**
  * @see https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#androidconfig
@@ -250,33 +251,28 @@ final class AndroidConfig implements JsonSerializable
      * @throws InvalidArgument
      * @return non-empty-string
      */
-    private static function ensureValidTtl(int|string $value): string
+    private static function ensureValidTtl(mixed $value): string
     {
-        $expectedPattern = '/^\d+s$/';
-        $errorMessage = "The TTL of an AndroidConfig must be an positive integer or string matching {$expectedPattern}";
-
-        if (is_numeric($value)) {
-            $value = (int) $value;
-        }
-
         if (is_int($value)) {
-            $value = sprintf('%ds', $value);
+            if ($value < 0) {
+                throw new InvalidArgument('The TTL of an AndroidConfig must be a non-negative integer or string matching /^\d+s$/');
+            }
+
+            return $value.'s';
         }
 
-        $value = trim($value);
+        if (is_string($value)) {
+            $trimmed = trim($value);
 
-        if ($value === '') {
-            throw new InvalidArgument($errorMessage);
+            if (preg_match('/^\d+\z/', $trimmed) === 1) {
+                return $trimmed.'s';
+            }
+
+            if (preg_match('/^\d+s\z/', $trimmed) === 1) {
+                return $trimmed;
+            }
         }
 
-        if (preg_match('/^\d+$/', $value) === 1) {
-            return sprintf('%ss', $value);
-        }
-
-        if (preg_match($expectedPattern, $value) === 1) {
-            return $value;
-        }
-
-        throw new InvalidArgument($errorMessage);
+        throw new InvalidArgument('The TTL of an AndroidConfig must be a non-negative integer or string matching /^\d+s$/');
     }
 }

@@ -10,6 +10,8 @@ use Kreait\Firebase\Messaging\Condition;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function strtoupper;
+
 /**
  * @internal
  */
@@ -35,6 +37,13 @@ final class ConditionTest extends TestCase
 
         // This should not throw an exception
         Condition::fromValue($valid);
+
+        try {
+            Condition::fromValue(strtoupper($invalid));
+            $this->fail('Expected InvalidArgument for uppercase condition with >5 topics.');
+        } catch (InvalidArgument) {
+            // Expected
+        }
 
         $this->expectException(InvalidArgument::class);
         Condition::fromValue($invalid);

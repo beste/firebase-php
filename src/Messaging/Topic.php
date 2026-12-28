@@ -15,51 +15,23 @@ use function trim;
 
 final readonly class Topic implements JsonSerializable, Stringable
 {
-    /**
-     * @param non-empty-string $value
-     */
-    private function __construct(private string $value)
-    {
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    public function __toString(): string
-    {
-        return $this->value;
-    }
+    use HasTargetValue;
 
     /**
      * @param non-empty-string $value
      */
     public static function fromValue(string $value): self
     {
-        $value = trim((string) preg_replace('@^/topic/@', '', $value), '/');
+        $value = trim((string) preg_replace('@^/topics?/@', '', $value), '/');
 
         if ($value === '') {
             throw new InvalidArgument('The topic name cannot be empty');
         }
 
-        $check = preg_match('/[^a-zA-Z0-9-_.~]$/', $value);
-
-        if ($check !== false && $check > 0) {
+        if (preg_match('/[^a-zA-Z0-9_.~%-]/', $value) === 1) {
             throw new InvalidArgument(sprintf('Malformed topic name "%s".', $value));
         }
 
         return new self($value);
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    public function value(): string
-    {
-        return $this->value;
-    }
-
-    public function jsonSerialize(): string
-    {
-        return $this->value;
     }
 }

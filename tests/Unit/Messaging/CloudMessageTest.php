@@ -22,6 +22,7 @@ final class CloudMessageTest extends TestCase
     public function testEmptyMessage(): void
     {
         $this->assertSame('[]', Json::encode(CloudMessage::new()));
+        $this->assertSame('[]', Json::encode(CloudMessage::fromArray([])));
     }
 
     public function testAnEmptyMessageHasNoTarget(): void
@@ -32,6 +33,14 @@ final class CloudMessageTest extends TestCase
         $this->assertArrayNotHasKey('token', $payload);
         $this->assertArrayNotHasKey('condition', $payload);
         $this->assertArrayNotHasKey('topic', $payload);
+    }
+
+    public function testFromArrayAcceptsConditionTarget(): void
+    {
+        $message = CloudMessage::fromArray(['condition' => "'a' in topics"]);
+        $payload = Json::decode(Json::encode($message), true);
+
+        $this->assertSame("'a' in topics", $payload['condition'] ?? null);
     }
 
     public function testWithChangedFcmOptions(): void

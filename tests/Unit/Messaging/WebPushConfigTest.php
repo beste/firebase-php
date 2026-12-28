@@ -8,7 +8,6 @@ use Iterator;
 use Kreait\Firebase\Exception\Messaging\InvalidArgument;
 use Kreait\Firebase\Messaging\WebPushConfig;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -54,22 +53,35 @@ final class WebPushConfigTest extends TestCase
     /**
      * @param WebPushHeadersShape $headers
      */
-    #[DoesNotPerformAssertions]
     #[DataProvider('validHeaders')]
-    public function testItAcceptsValidHeaders(array $headers): void
+    public function testItAcceptsValidHeaders(array $headers, ?string $expectedTtl): void
     {
-        WebPushConfig::fromArray(['headers' => $headers]);
+        $config = WebPushConfig::fromArray(['headers' => $headers]);
+
+        $this->assertSame($expectedTtl, $config->jsonSerialize()['headers']['TTL'] ?? null);
     }
 
     /**
-     * @param WebPushHeadersShape $headers
+     * @param array<string, mixed> $headers
      */
     #[DataProvider('invalidHeaders')]
     public function testItRejectsInvalidHeaders(array $headers): void
     {
         $this->expectException(InvalidArgument::class);
 
+        // @phpstan-ignore argument.type
         WebPushConfig::fromArray(['headers' => $headers]);
+    }
+
+    public function testItFiltersNullTopLevelSectionsOnSerialize(): void
+    {
+        // @phpstan-ignore argument.type
+        $config = WebPushConfig::fromArray([
+            'headers' => null,
+            'notification' => ['title' => 'Hello'],
+        ]);
+
+        $this->assertSame(['notification' => ['title' => 'Hello']], $config->jsonSerialize());
     }
 
     /**
@@ -92,17 +104,17 @@ final class WebPushConfigTest extends TestCase
     }
 
     /**
-     * @return Iterator<array<array<int, array<string, mixed>>, mixed>>
+     * @return Iterator<string, array{WebPushHeadersShape, ?string}>
      */
     public static function validHeaders(): Iterator
     {
-        yield 'positive int ttl' => [['TTL' => 1]];
-        yield 'positive string ttl' => [['TTL' => '1']];
-        yield 'null (#719)' => [['TTL' => null]];
+        yield 'positive int ttl' => [['TTL' => 1], '1'];
+        yield 'positive string ttl' => [['TTL' => '1'], '1'];
+        yield 'null (#719)' => [['TTL' => null], null];
     }
 
     /**
-     * @return Iterator<(array<int, array<string, int>> | array<int, array<string, string>>)>
+     * @return Iterator<string, array{array<string, mixed>}>
      */
     public static function invalidHeaders(): Iterator
     {
@@ -111,6 +123,9 @@ final class WebPushConfigTest extends TestCase
         yield 'zero int ttl' => [['TTL' => 0]];
         yield 'zero string ttl' => [['TTL' => '0']];
         yield 'trailing junk ttl' => [['TTL' => '1abc']];
+        yield 'trailing newline ttl' => [['TTL' => "1\n"]];
+        yield 'float ttl' => [['TTL' => 1.5]];
+        yield 'bool ttl' => [['TTL' => true]];
         yield 'unsupported urgency' => [['Urgency' => 'unsupported']];
     }
 }
