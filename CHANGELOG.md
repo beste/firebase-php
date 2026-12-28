@@ -19,6 +19,16 @@ Please update your remote URL if you have forked or cloned the repository.
 * Token exchange and debug token helpers mark token payloads with `#[SensitiveParameter]`,
   and JSON decode errors omit raw responses from exception traces.
 
+### Cloud Messaging
+
+* For failed and validation-only sends, `SendReport::message()` preserves the original target and payload for retries with `sendAll()`. This includes raw arrays and custom `Message` implementations, even when custom messages contain nested empty JSON objects.
+* Message sends validate every topic before dispatching a batch and strip `/topic/` and `/topics/` prefixes from sent payloads.
+* `MulticastSendReport::unknownTokens()` and `invalidTokens()` only include device registration token targets, matching `validTokens()`.
+* `WebPushConfig` and `AndroidConfig` reject non-integer and malformed TTL values, and `WebPushConfig::jsonSerialize()` filters `null` entries cleanly.
+* Topic subscriptions deduplicate normalized topic names and send at most 25 requests at a time instead of firing all requests in parallel.
+  `unsubscribeFromAllTopics()` uses the same limit, groups removals by topic per batch, processes each token once, and returns an error string for that token if a lookup or removal fails.
+* Updated `@return` PHPDoc annotations on `Contract\Messaging` topic subscription methods to reflect existing runtime error-string and topic-list return shapes; static analysis tools (PHPStan/Psalm) may now require `is_array()` checks on results.
+
 ### Realtime Database
 
 * Fixed `Reference::getChild()` producing a leading double slash in the URI path when called on the root reference.
