@@ -158,7 +158,7 @@ final readonly class ApiClient
      */
     public function update(string $path, array $values): void
     {
-        $this->requestApi('PATCH', $path, ['json' => $values]);
+        $this->requestApi('PATCH', $path, ['json' => Util::jsonObject($values)]);
     }
 
     /**

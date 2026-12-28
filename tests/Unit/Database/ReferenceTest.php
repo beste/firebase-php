@@ -213,4 +213,38 @@ final class ReferenceTest extends TestCase
         $this->assertCount(1, $requests);
         $this->assertSame('GET', $requests[0]->getMethod());
     }
+
+    public function testUpdateEncodesEmptyAndIntegerKeyedArraysAsJsonObjects(): void
+    {
+        /** @var list<RequestInterface> $requests */
+        $requests = [];
+        $mock = new MockHandler([
+            new Response(200, [], '{}'),
+            new Response(200, [], '{"0":"first","1":"second"}'),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use (&$requests): RequestInterface {
+            $requests[] = $request;
+
+            return $request;
+        }));
+        $database = new Database(
+            new Uri('https://project.firebaseio.com'),
+            new ApiClient(
+                new Client(['handler' => $stack]),
+                UrlBuilder::create('https://project.firebaseio.com'),
+                new DatabaseApiExceptionConverter(new ErrorResponseParser()),
+            ),
+        );
+
+        $ref = $database->getReference('items');
+        $ref->update([]);
+        $ref->update(['first', 'second']);
+
+        $this->assertCount(2, $requests);
+        $this->assertSame('PATCH', $requests[0]->getMethod());
+        $this->assertSame('{}', (string) $requests[0]->getBody());
+        $this->assertSame('PATCH', $requests[1]->getMethod());
+        $this->assertSame('{"0":"first","1":"second"}', (string) $requests[1]->getBody());
+    }
 }
