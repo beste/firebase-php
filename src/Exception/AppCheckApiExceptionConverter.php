@@ -29,11 +29,10 @@ final readonly class AppCheckApiExceptionConverter
         if ($exception instanceof NetworkExceptionInterface) {
             return new ApiConnectionFailed(
                 message: 'Unable to connect to the API: '.$exception->getMessage(),
-                previous: $exception
             );
         }
 
-        return new AppCheckError(message: $exception->getMessage(), previous: $exception);
+        return new AppCheckError(message: $exception->getMessage());
     }
 
     public function convertResponse(#[SensitiveParameter] ResponseInterface $response): AppCheckException
@@ -64,8 +63,8 @@ final readonly class AppCheckApiExceptionConverter
         $code = $e->getCode();
 
         return match ($code) {
-            StatusCode::STATUS_UNAUTHORIZED, StatusCode::STATUS_FORBIDDEN => new PermissionDenied($message, $code, $e),
-            default => new AppCheckError($message, $code, $e),
+            StatusCode::STATUS_UNAUTHORIZED, StatusCode::STATUS_FORBIDDEN => new PermissionDenied($message, $code),
+            default => new AppCheckError($message, $code),
         };
     }
 }
