@@ -26,7 +26,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 
+use function array_fill;
+use function array_is_list;
+use function array_keys;
 use function parse_str;
+use function range;
 use function rawurlencode;
 use function sprintf;
 
@@ -230,6 +234,113 @@ final class QueryTest extends TestCase
         $this->assertStringContainsString('orderBy='.rawurlencode('"$value"'), (string) $this->ref->orderByValue());
         $this->assertSame('scalar', $this->ref->orderByValue()->getValue());
         $this->assertSame(['third' => 1, 'fourth' => 2, 'first' => 3, 'second' => 4], $this->ref->orderByValue()->getValue());
+    }
+
+    public function testOrderByValueFollowsFirebaseMixedTypeOrder(): void
+    {
+        $given = [
+            'obj_z' => ['nested' => 2],
+            'obj_a' => ['nested' => 1],
+            'str_2' => '2',
+            'str_10' => '10',
+            'str_empty' => '',
+            'num_pos' => 10,
+            'num_float' => 1.5,
+            'num_one' => 1,
+            'num_zero' => 0,
+            'num_neg' => -5,
+            'bool_true' => true,
+            'bool_false' => false,
+            'null_val' => null,
+        ];
+
+        $this->mock->append(new Response(200, [], Json::encode($given)));
+
+        $this->assertSame([
+            'null_val' => null,
+            'bool_false' => false,
+            'bool_true' => true,
+            'num_neg' => -5,
+            'num_zero' => 0,
+            'num_one' => 1,
+            'num_float' => 1.5,
+            'num_pos' => 10,
+            'str_empty' => '',
+            'str_10' => '10',
+            'str_2' => '2',
+            'obj_a' => ['nested' => 1],
+            'obj_z' => ['nested' => 2],
+        ], $this->ref->orderByValue()->getValue());
+    }
+
+    public function testOrderByChildFollowsFirebaseMixedTypeOrder(): void
+    {
+        $given = [
+            'obj_z' => ['v' => ['a' => 1]],
+            'obj_a' => ['v' => ['a' => 2]],
+            'str_2' => ['v' => '2'],
+            'str_10' => ['v' => '10'],
+            'num_one' => ['v' => 1],
+            'num_zero' => ['v' => 0],
+            'num_neg' => ['v' => -1],
+            'bool_true' => ['v' => true],
+            'bool_false' => ['v' => false],
+            'missing' => ['other' => 1],
+        ];
+
+        $this->mock->append(new Response(200, [], Json::encode($given)));
+
+        $this->assertSame([
+            'missing' => ['other' => 1],
+            'bool_false' => ['v' => false],
+            'bool_true' => ['v' => true],
+            'num_neg' => ['v' => -1],
+            'num_zero' => ['v' => 0],
+            'num_one' => ['v' => 1],
+            'str_10' => ['v' => '10'],
+            'str_2' => ['v' => '2'],
+            'obj_a' => ['v' => ['a' => 2]],
+            'obj_z' => ['v' => ['a' => 1]],
+        ], $this->ref->orderByChild('v')->getValue());
+    }
+
+    public function testObjectTiesPreserveListIndicesAndOrderInt32KeysBeforeStrings(): void
+    {
+        $elevenObjects = array_fill(0, 11, ['a' => 1]);
+        $elevenChildObjects = array_fill(0, 11, ['v' => ['a' => 1]]);
+        $mixedObjectKeys = [
+            'z' => ['n' => 1],
+            '2147483648' => ['n' => 2],
+            '10' => ['n' => 3],
+            '-2147483649' => ['n' => 4],
+            '2' => ['n' => 5],
+            '2147483647' => ['n' => 6],
+            'a' => ['n' => 7],
+            '-2147483648' => ['n' => 8],
+        ];
+
+        $this->mock->append(
+            new Response(200, [], Json::encode($elevenObjects)),
+            new Response(200, [], Json::encode($elevenChildObjects)),
+            new Response(200, [], Json::encode($mixedObjectKeys)),
+        );
+
+        $byValue = $this->ref->orderByValue()->getValue();
+        $this->assertIsArray($byValue);
+        $this->assertTrue(array_is_list($byValue));
+        $this->assertSame(range(0, 10), array_keys($byValue));
+
+        $byChild = $this->ref->orderByChild('v')->getValue();
+        $this->assertIsArray($byChild);
+        $this->assertTrue(array_is_list($byChild));
+        $this->assertSame(range(0, 10), array_keys($byChild));
+
+        $sortedMixed = $this->ref->orderByValue()->getValue();
+        $this->assertIsArray($sortedMixed);
+        $this->assertSame(
+            [-2147483648, 2, 10, 2147483647, -2147483649, 2147483648, 'a', 'z'],
+            array_keys($sortedMixed),
+        );
     }
 
     public function testOnlyOneSorterIsAllowed(): void

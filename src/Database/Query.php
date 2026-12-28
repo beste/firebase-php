@@ -15,10 +15,15 @@ use Stringable;
 
 use function array_keys;
 use function array_merge;
-use function asort;
+use function assert;
 use function explode;
 use function is_array;
+use function is_float;
+use function is_int;
+use function is_string;
 use function ksort;
+use function strcmp;
+use function usort;
 
 /**
  * Filter and sort a reference's children. Only one orderBy method can be used per query.
@@ -260,9 +265,7 @@ final readonly class Query implements Stringable
         }
 
         if ($this->orderBy === 'value') {
-            asort($value);
-
-            return $value;
+            return $this->sortByValues($value, $value);
         }
 
         if ($this->orderBy === 'child' && $this->orderByChildKey !== null) {
@@ -286,13 +289,91 @@ final readonly class Query implements Stringable
             $sortKeys[$key] = Snapshot::valueAt($child, $segments);
         }
 
-        asort($sortKeys);
+        return $this->sortByValues($value, $sortKeys);
+    }
+
+    /**
+     * @param array<mixed> $value
+     * @param array<mixed> $sortKeys
+     *
+     * @return array<mixed>
+     */
+    private function sortByValues(array $value, array $sortKeys): array
+    {
+        $keys = array_keys($sortKeys);
+
+        usort($keys, fn(int|string $keyA, int|string $keyB): int => $this->compareValues(
+            $sortKeys[$keyA],
+            $sortKeys[$keyB],
+            $keyA,
+            $keyB,
+        ));
 
         $sorted = [];
-        foreach (array_keys($sortKeys) as $key) {
+        foreach ($keys as $key) {
             $sorted[$key] = $value[$key];
         }
 
         return $sorted;
+    }
+
+    private function compareValues(mixed $a, mixed $b, int|string $keyA, int|string $keyB): int
+    {
+        $rankA = $this->valueRank($a);
+        $rankB = $this->valueRank($b);
+
+        if ($rankA !== $rankB) {
+            return $rankA <=> $rankB;
+        }
+
+        if ($rankA === 3) {
+            return $a <=> $b;
+        }
+
+        if ($rankA === 4) {
+            assert(is_string($a));
+            assert(is_string($b));
+
+            return strcmp($a, $b);
+        }
+
+        if ($rankA === 5) {
+            return $this->compareKeys($keyA, $keyB);
+        }
+
+        return 0;
+    }
+
+    private function compareKeys(int|string $keyA, int|string $keyB): int
+    {
+        $intA = $this->isInt32Key($keyA);
+        $intB = $this->isInt32Key($keyB);
+
+        if ($intA && $intB) {
+            return $keyA <=> $keyB;
+        }
+
+        if ($intA !== $intB) {
+            return $intB <=> $intA;
+        }
+
+        return strcmp((string) $keyA, (string) $keyB);
+    }
+
+    private function isInt32Key(int|string $key): bool
+    {
+        return is_int($key) && $key >= -2147483648 && $key <= 2147483647;
+    }
+
+    private function valueRank(mixed $value): int
+    {
+        return match (true) {
+            $value === null => 0,
+            $value === false => 1,
+            $value === true => 2,
+            is_int($value), is_float($value) => 3,
+            is_string($value) => 4,
+            default => 5,
+        };
     }
 }

@@ -27,6 +27,7 @@ Please update your remote URL if you have forked or cloned the repository.
   The SDK no longer requires `mtdowling/jmespath.php`. Require it directly if your application uses it.
 * Transactions update or clear the cached ETag after writes so follow-up writes on the same reference use the new ETag.
 * All Realtime Database requests disable HTTP redirects.
+* `orderByValue()` and `orderByChild()` sort mixed-type results using Firebase's type order.
 
 ### Remote Config
 
