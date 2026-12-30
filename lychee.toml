@@ -27,6 +27,6 @@ exclude_path = [
     "./vendor",
 ]
 
-exclude_all_private = false
+exclude_all_private = true
 
 include_mail = false
